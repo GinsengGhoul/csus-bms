@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>CSUS Sustainability Dashboard</title>
+
+    <!-- Leaflet map CSS -->
+    <link
+            rel="stylesheet"
+            href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    >
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+<!-- Three-line menu button -->
+<button class="menu-button" onclick="toggleMenu()">
+    ☰
+</button>
+
+
+<!-- Sidebar -->
+<div id="sidebar" class="sidebar">
+
+    <h2>CSUS Sustainability</h2>
+
+    <a href="#" onclick="showHome(); return false;">Overview</a>
+
+    <a href="#" onclick="showMap(); return false;">Map</a>
+
+    <a href="#" onclick="showDashboard(); return false;">Dashboard</a>
+
+    <a href="#">Edit</a>
+
+</div>
+
+
+<!-- Opening Page -->
+<main id="homePage" class="home">
+
+    <div class="title-box">
+        <h1>CSUS Sustainability</h1>
+        <h2>Trash Bin Dashboard</h2>
+        <p>Waste monitoring Sacramento State</p>
+    </div>
+
+</main>
+
+
+<!-- Map Page -->
+<main id="mapPage" class="map-page hidden">
+
+    <div class="map-title">
+        Sac State Tri-Bin Locations
+    </div>
+
+    <div id="map"></div>
+</main>
+
+
+<!-- Dashboard Page -->
+<main id="dashboardPage" class="dashboard-page hidden">
+
+    <div class="dashboard-container">
+
+        <h1>Waste Monitoring Dashboard</h1>
+
+
+        <!-- TOTAL BINS -->
+
+        <div class="total-bins">
+
+            <span id="totalBins">0</span>
+
+            <p>TRI-BINS MONITORED</p>
+
+        </div>
+
+
+        <!-- AVERAGE BREAKDOWN -->
+
+        <div class="average-section">
+
+            <div class="average-box">
+                <h3>Landfill</h3>
+                <span id="landfillAverage">0%</span>
+            </div>
+
+            <div class="average-box">
+                <h3>Recycling</h3>
+                <span id="recyclingAverage">0%</span>
+            </div>
+
+            <div class="average-box">
+                <h3>Compost</h3>
+                <span id="compostAverage">0%</span>
+            </div>
+
+        </div>
+
+
+        <!-- SEARCH -->
+
+        <input
+                id="dashboardSearch"
+                class="dashboard-search"
+                type="text"
+                placeholder="Search bin number or location..."
+                oninput="renderDashboard()"
+        >
+
+
+        <!-- FULL -->
+
+        <div class="tier">
+
+            <button
+                    class="tier-header full-tier"
+                    onclick="toggleTier('fullContent')"
+            >
+
+                <span>▼ FULL / NEEDS SERVICE</span>
+
+                <span id="fullCount">
+                    0 bins
+                </span>
+
+            </button>
+
+
+            <div
+                    id="fullContent"
+                    class="tier-content"
+            >
+
+                <div id="fullBins"></div>
+
+            </div>
+
+        </div>
+
+
+        <!-- MEDIUM -->
+
+        <div class="tier">
+
+            <button
+                    class="tier-header medium-tier"
+                    onclick="toggleTier('mediumContent')"
+            >
+
+                <span>▶ MEDIUM</span>
+
+                <span id="mediumCount">
+                    0 bins
+                </span>
+
+            </button>
+
+
+            <div
+                    id="mediumContent"
+                    class="tier-content hidden"
+            >
+
+                <div id="mediumBins"></div>
+
+            </div>
+
+        </div>
+
+
+        <!-- EMPTY -->
+
+        <div class="tier">
+
+            <button
+                    class="tier-header empty-tier"
+                    onclick="toggleTier('emptyContent')"
+            >
+
+                <span>▶ EMPTY / LOW</span>
+
+                <span id="emptyCount">
+                    0 bins
+                </span>
+
+            </button>
+
+
+            <div
+                    id="emptyContent"
+                    class="tier-content hidden"
+            >
+
+                <div id="emptyBins"></div>
+
+            </div>
+
+        </div>
+
+
+        <!-- FAKE EXPORT BUTTON -->
+
+        <div class="export-area">
+
+            <button class="export-button">
+                ⇩ Export Data
+            </button>
+
+        </div>
+
+    </div>
+
+</main>
+
+
+<!-- Leaflet map JavaScript -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- Your JavaScript -->
+<script src="script.js"></script>
+
+</body>
+
+</html>
