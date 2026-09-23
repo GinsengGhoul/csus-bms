@@ -1,0 +1,31 @@
+services:
+  app:
+    container_name: csusBMS
+    image: alpine:3.24.2
+    entrypoint: ["/bin/sh", "/tmp/setup.sh"]
+    environment:
+      DB_USERS: "${DB_USERS}"
+      PGDATA: "${PGDATA:-/var/lib/pgsql/data}"
+      # uncomment to skip mirror ranking
+      MIRROR_OVERRIDE: "http://mirror.leaseweb.com/alpine/"
+      # uncomment to enable apk cache
+      ENABLE_CACHE: "true"
+    ports:
+      # HTTP/S Ports
+      - "80:80/tcp"
+      - "443:443/tcp"
+    volumes:
+      # for any temporary things
+      - './helpers:/helpers:ro'
+      - './setup.sh:/tmp/setup.sh:ro'
+      # postgres config and database persistance
+      - 'postgresSQL:${PGDATA:-/var/lib/pgsql/data}'
+      # lighttpd config and website
+      - './lighttpd/config:/etc/lighttpd'
+      - './lighttpd/site:/var/www/localhost/htdocs'
+      # uncoment to enable apk cache
+      - './apk_cache:/var/cache/apk'
+    restart: unless-stopped
+
+volumes:
+  postgresSQL:
