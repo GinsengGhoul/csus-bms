@@ -2,109 +2,456 @@
 <html lang="en">
 
 <head>
+
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>CSUS Sustainability Dashboard</title>
-
-    <!-- Leaflet map CSS -->
-    <link
-            rel="stylesheet"
-            href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0"
     >
 
-    <link rel="stylesheet" href="style.css">
+    <title>
+        CSUS Sustainability Dashboard
+    </title>
+
+
+    <!-- MapLibre CSS -->
+
+    <link
+            rel="stylesheet"
+            href="https://unpkg.com/maplibre-gl@5.7.1/dist/maplibre-gl.css"
+    >
+
+
+    <!-- Your CSS -->
+
+    <link
+            rel="stylesheet"
+            href="style.css"
+    >
+
 </head>
+
 
 <body>
 
-<!-- Three-line menu button -->
-<button class="menu-button" onclick="toggleMenu()">
+
+<!-- ========================================
+     MENU BUTTON
+     ======================================== -->
+
+<button
+        class="menu-button"
+        onclick="toggleMenu()"
+>
     ☰
 </button>
 
 
-<!-- Sidebar -->
-<div id="sidebar" class="sidebar">
+<!-- ========================================
+     SIDEBAR
+     ======================================== -->
 
-    <h2>CSUS Sustainability</h2>
+<div
+        id="sidebar"
+        class="sidebar"
+>
 
-    <a href="#" onclick="showHome(); return false;">Overview</a>
+    <h2>
+        CSUS Sustainability
+    </h2>
 
-    <a href="#" onclick="showMap(); return false;">Map</a>
 
-    <a href="#" onclick="showDashboard(); return false;">Dashboard</a>
+    <a
+            href="#"
+            onclick="showHome(); return false;"
+    >
+        Overview
+    </a>
 
-    <a href="#">Edit</a>
+
+    <a
+            href="#"
+            onclick="showMap(); return false;"
+    >
+        Map
+    </a>
+
+
+    <a
+            href="#"
+            onclick="showDashboard(); return false;"
+    >
+        Dashboard
+    </a>
+
+
+    <a href="#">
+        Edit
+    </a>
 
 </div>
 
 
-<!-- Opening Page -->
-<main id="homePage" class="home">
+<!-- ========================================
+     OVERVIEW PAGE
+     ======================================== -->
+
+<main
+        id="homePage"
+        class="home"
+>
 
     <div class="title-box">
-        <h1>CSUS Sustainability</h1>
-        <h2>Trash Bin Dashboard</h2>
-        <p>Waste monitoring Sacramento State</p>
+
+        <h1>
+            CSUS Sustainability
+        </h1>
+
+        <h2>
+            Trash Bin Dashboard
+        </h2>
+
+        <p>
+            Waste monitoring Sacramento State
+        </p>
+
     </div>
 
 </main>
 
 
-<!-- Map Page -->
-<main id="mapPage" class="map-page hidden">
+<!-- ========================================
+     MAP PAGE
+     ======================================== -->
+
+<main
+        id="mapPage"
+        class="map-page hidden"
+>
+
+
+    <!-- MAP TITLE -->
 
     <div class="map-title">
+
         Sac State Tri-Bin Locations
+
     </div>
 
+
+    <!-- ========================================
+         MAP FILTER
+         ======================================== -->
+
+    <div class="map-filter">
+
+
+        <!-- FILTER BUTTON -->
+
+        <button
+                class="filter-button"
+                onclick="toggleFilterMenu()"
+        >
+            Filter ▼
+        </button>
+
+
+        <!-- FILTER DROPDOWN -->
+
+        <div
+                id="filterMenu"
+                class="filter-menu hidden"
+        >
+
+
+            <!-- ========================================
+                 WASTE FILTER
+                 ======================================== -->
+
+            <div
+                    id="wasteFilterOptions"
+            >
+
+                <div class="filter-mode-label">
+                    Waste Fullness
+                </div>
+
+
+                <!-- FULL -->
+
+                <label class="filter-row">
+
+                    <input
+                            id="filterFull"
+                            type="checkbox"
+                            checked
+                            onchange="updateFilter('waste', 'full', this.checked)"
+                    >
+
+                    <span
+                            class="filter-status-dot waste-dot-full"
+                    ></span>
+
+                    Full
+
+                </label>
+
+
+                <!-- MEDIUM -->
+
+                <label class="filter-row">
+
+                    <input
+                            id="filterMedium"
+                            type="checkbox"
+                            checked
+                            onchange="updateFilter('waste', 'medium', this.checked)"
+                    >
+
+                    <span
+                            class="filter-status-dot waste-dot-medium"
+                    ></span>
+
+                    Medium
+
+                </label>
+
+
+                <!-- LOW -->
+
+                <label class="filter-row">
+
+                    <input
+                            id="filterLow"
+                            type="checkbox"
+                            checked
+                            onchange="updateFilter('waste', 'low', this.checked)"
+                    >
+
+                    <span
+                            class="filter-status-dot waste-dot-low"
+                    ></span>
+
+                    Low
+
+                </label>
+
+            </div>
+
+
+            <!-- DIVIDER -->
+
+            <div class="filter-divider"></div>
+
+
+            <!-- ========================================
+                 BATTERY MODE
+                 ======================================== -->
+
+            <div class="battery-section">
+
+
+                <!-- BATTERY TOGGLE -->
+
+                <label class="battery-mode-option">
+
+                    <input
+                            id="batteryMode"
+                            type="checkbox"
+                            onchange="toggleBatteryMode()"
+                    >
+
+                    Battery
+
+                    <span id="batteryArrow">
+                        ▶
+                    </span>
+
+                </label>
+
+
+                <!-- ========================================
+                     BATTERY FILTER OPTIONS
+                     ======================================== -->
+
+                <div
+                        id="batteryFilterOptions"
+                        class="battery-filter-options hidden"
+                >
+
+
+                    <div class="filter-mode-label">
+                        Battery Level
+                    </div>
+
+
+                    <!-- BATTERY FULL -->
+
+                    <label class="filter-row">
+
+                        <input
+                                id="batteryFull"
+                                type="checkbox"
+                                checked
+                                onchange="updateFilter('battery', 'full', this.checked)"
+                        >
+
+                        <span
+                                class="filter-status-dot battery-full-dot"
+                        ></span>
+
+                        Full
+
+                    </label>
+
+
+                    <!-- BATTERY MEDIUM -->
+
+                    <label class="filter-row">
+
+                        <input
+                                id="batteryMedium"
+                                type="checkbox"
+                                checked
+                                onchange="updateFilter('battery', 'medium', this.checked)"
+                        >
+
+                        <span
+                                class="filter-status-dot battery-medium-dot"
+                        ></span>
+
+                        Medium
+
+                    </label>
+
+
+                    <!-- BATTERY LOW -->
+
+                    <label class="filter-row">
+
+                        <input
+                                id="batteryLow"
+                                type="checkbox"
+                                checked
+                                onchange="updateFilter('battery', 'low', this.checked)"
+                        >
+
+                        <span
+                                class="filter-status-dot battery-low-dot"
+                        ></span>
+
+                        Low
+
+                    </label>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- ACTUAL MAP -->
+
     <div id="map"></div>
+
 </main>
 
 
-<!-- Dashboard Page -->
-<main id="dashboardPage" class="dashboard-page hidden">
+<!-- ========================================
+     DASHBOARD PAGE
+     ======================================== -->
+
+<main
+        id="dashboardPage"
+        class="dashboard-page hidden"
+>
 
     <div class="dashboard-container">
 
-        <h1>Waste Monitoring Dashboard</h1>
+
+        <h1>
+            Waste Monitoring Dashboard
+        </h1>
 
 
-        <!-- TOTAL BINS -->
+        <!-- ========================================
+             TOTAL BINS
+             ======================================== -->
 
         <div class="total-bins">
 
-            <span id="totalBins">0</span>
+            <span id="totalBins">
+                0
+            </span>
 
-            <p>TRI-BINS MONITORED</p>
+            <p>
+                TRI-BINS MONITORED
+            </p>
 
         </div>
 
 
-        <!-- AVERAGE BREAKDOWN -->
+        <!-- ========================================
+             AVERAGES
+             ======================================== -->
 
         <div class="average-section">
 
-            <div class="average-box">
-                <h3>Landfill</h3>
-                <span id="landfillAverage">0%</span>
-            </div>
+
+            <!-- LANDFILL -->
 
             <div class="average-box">
-                <h3>Recycling</h3>
-                <span id="recyclingAverage">0%</span>
+
+                <h3>
+                    Landfill
+                </h3>
+
+                <span id="landfillAverage">
+                    0%
+                </span>
+
             </div>
 
+
+            <!-- RECYCLING -->
+
             <div class="average-box">
-                <h3>Compost</h3>
-                <span id="compostAverage">0%</span>
+
+                <h3>
+                    Recycling
+                </h3>
+
+                <span id="recyclingAverage">
+                    0%
+                </span>
+
+            </div>
+
+
+            <!-- COMPOST -->
+
+            <div class="average-box">
+
+                <h3>
+                    Compost
+                </h3>
+
+                <span id="compostAverage">
+                    0%
+                </span>
+
             </div>
 
         </div>
 
 
-        <!-- SEARCH -->
+        <!-- ========================================
+             SEARCH
+             ======================================== -->
 
         <input
                 id="dashboardSearch"
@@ -115,7 +462,9 @@
         >
 
 
-        <!-- FULL -->
+        <!-- ========================================
+             FULL
+             ======================================== -->
 
         <div class="tier">
 
@@ -124,7 +473,9 @@
                     onclick="toggleTier('fullContent')"
             >
 
-                <span>▼ FULL / NEEDS SERVICE</span>
+                <span>
+                    ▼ FULL / NEEDS SERVICE
+                </span>
 
                 <span id="fullCount">
                     0 bins
@@ -145,7 +496,9 @@
         </div>
 
 
-        <!-- MEDIUM -->
+        <!-- ========================================
+             MEDIUM
+             ======================================== -->
 
         <div class="tier">
 
@@ -154,7 +507,9 @@
                     onclick="toggleTier('mediumContent')"
             >
 
-                <span>▶ MEDIUM</span>
+                <span>
+                    ▶ MEDIUM
+                </span>
 
                 <span id="mediumCount">
                     0 bins
@@ -175,7 +530,9 @@
         </div>
 
 
-        <!-- EMPTY -->
+        <!-- ========================================
+             LOW
+             ======================================== -->
 
         <div class="tier">
 
@@ -184,7 +541,9 @@
                     onclick="toggleTier('emptyContent')"
             >
 
-                <span>▶ EMPTY / LOW</span>
+                <span>
+                    ▶ EMPTY / LOW
+                </span>
 
                 <span id="emptyCount">
                     0 bins
@@ -205,12 +564,16 @@
         </div>
 
 
-        <!-- FAKE EXPORT BUTTON -->
+        <!-- ========================================
+             EXPORT
+             ======================================== -->
 
         <div class="export-area">
 
             <button class="export-button">
+
                 ⇩ Export Data
+
             </button>
 
         </div>
@@ -220,11 +583,19 @@
 </main>
 
 
-<!-- Leaflet map JavaScript -->
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- ========================================
+     MAPLIBRE JAVASCRIPT
+     ======================================== -->
 
-<!-- Your JavaScript -->
+<script
+        src="https://unpkg.com/maplibre-gl@5.7.1/dist/maplibre-gl.js"
+></script>
+
+
+<!-- YOUR JAVASCRIPT -->
+
 <script src="script.js"></script>
+
 
 </body>
 

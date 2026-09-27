@@ -159,7 +159,7 @@ body {
 
     z-index: 1000;
 
-    background-color: rgba(0, 70, 45, 0.9);
+    background-color: rgba(0, 70, 45, 0.72);
 
     color: white;
 
@@ -169,6 +169,179 @@ body {
 
     font-size: 18px;
     font-weight: bold;
+}
+
+
+/* Map filter */
+
+.map-filter {
+    position: absolute;
+    top: 20px;
+    left: calc(50% + 155px);
+    z-index: 1100;
+}
+
+.filter-button {
+    background-color: rgba(0, 70, 45, 0.85);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    padding: 12px 18px;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
+}
+
+.filter-button:hover {
+    background-color: rgba(0, 90, 55, 0.95);
+}
+
+.filter-menu {
+    width: 190px;
+    margin-top: 8px;
+    padding: 14px;
+    background-color: rgba(255, 255, 255, 0.97);
+    border-radius: 10px;
+    box-shadow: 0 5px 18px rgba(0, 0, 0, 0.28);
+}
+
+.filter-mode-label {
+    margin-bottom: 9px;
+    color: #333;
+    font-size: 13px;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+
+.filter-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 0;
+    color: #222;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.filter-row input {
+    margin: 0;
+}
+
+.filter-status-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, 0.25);
+    flex: 0 0 12px;
+}
+
+.waste-dot-full {
+    background-color: #E53935;
+}
+
+.waste-dot-medium {
+    background-color: #FFC107;
+}
+
+.waste-dot-low {
+    background-color: #4CAF50;
+}
+
+.battery-dot-full {
+    background-color: #123B78;
+}
+
+.battery-dot-medium {
+    background-color: #5C8FD8;
+}
+
+.battery-dot-low {
+    background-color: #B8D7F4;
+}
+.battery-section {
+    margin-top: 8px;
+}
+
+
+.battery-mode-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    font-weight: bold;
+}
+
+
+#batteryArrow {
+    margin-left: auto;
+
+    font-size: 11px;
+}
+
+.battery-filter-options {
+    margin-left: 18px;
+
+    margin-top: 8px;
+
+    padding-left: 10px;
+
+    border-left: 2px solid #ddd;
+}
+
+
+.battery-full-dot,
+.battery-medium-dot,
+.battery-low-dot {
+
+    width: 12px;
+    height: 12px;
+
+    border-radius: 50%;
+
+    display: inline-block;
+}
+.filter-divider {
+    height: 1px;
+    margin: 12px 0;
+    background-color: #ddd;
+}
+
+.battery-mode-row {
+    font-weight: bold;
+}
+
+.battery-mode-symbol {
+    width: 16px;
+    text-align: center;
+}
+
+/* Battery icon colors inside bin popup */
+
+.battery-full {
+    background-color: #123B78;
+}
+
+.battery-medium {
+    background-color: #5C8FD8;
+}
+
+.battery-low {
+    background-color: #B8D7F4;
+}
+
+@media (max-width: 720px) {
+    .map-filter {
+        left: auto;
+        right: 12px;
+        top: 84px;
+    }
+
+    .map-title {
+        max-width: calc(100% - 120px);
+        text-align: center;
+    }
 }
 
 
