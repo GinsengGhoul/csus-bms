@@ -4,6 +4,7 @@ services:
     image: alpine:3.24.2
     entrypoint: ["/bin/sh", "/tmp/setup.sh"]
     environment:
+      BMS_DB_PASSWORD: "${BMS_DB_PASSWORD}"
       DB_USERS: "${DB_USERS}"
       PGDATA: "${PGDATA:-/var/lib/pgsql/data}"
       # uncomment to skip mirror ranking
@@ -26,6 +27,16 @@ services:
       # uncoment to enable apk cache
       - './apk_cache:/var/cache/apk'
     restart: unless-stopped
-
+  backend:
+    build: ./backend
+    network_mode: "service:app"
+    environment:
+      DB_URL: jdbc:postgresql://127.0.0.1:5432/csus_bms
+      DB_USERNAME: csus_bms_api
+      DB_PASSWORD: "${BMS_DB_PASSWORD}"
+      SERVER_ADDRESS: 127.0.0.1
+    depends_on:
+      - app
+    restart: unless-stopped
 volumes:
   postgresSQL:
