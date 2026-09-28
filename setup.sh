@@ -1,5 +1,6 @@
 #!/bin/sh
 PKGS="lighttpd postgresql18 postgresql18-contrib"
+: "${BMS_DB_PASSWORD:?BMS_DB_PASSWORD must be set}"
 
 ENABLE_CACHE="${ENABLE_CACHE:-false}"
 case "${ENABLE_CACHE}" in
@@ -66,7 +67,34 @@ else
   echo "PostgreSQL database already initialized"
 fi
 
-su -s /bin/sh postgres -c "pg_ctl -D '$PGDATA' -o '-k /run/postgresql' -w start"
+su -s /bin/sh postgres -c "pg_ctl -D '$PGDATA' -o '-k /run/postgresql -h 127.0.0.1 -p 5432' -w start"
+echo "Setting up the backend database"
+
+su -s /bin/sh postgres -c \
+  'psql -X -v ON_ERROR_STOP=1 -h /run/postgresql -d postgres' <<'SQL' || exit 1
+
+\getenv app_password BMS_DB_PASSWORD
+
+SET password_encryption = 'scram-sha-256';
+
+SELECT format(
+    'CREATE ROLE csus_bms_api LOGIN PASSWORD %L',
+    :'app_password'
+)
+WHERE NOT EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname = 'csus_bms_api'
+)
+\gexec
+
+SELECT 'CREATE DATABASE csus_bms OWNER csus_bms_api'
+WHERE NOT EXISTS (
+    SELECT 1 FROM pg_database
+    WHERE datname = 'csus_bms'
+)
+\gexec
+
+SQL
 
 lighttpd -D -f /etc/lighttpd/lighttpd.conf &
 LIGHTTPD_PID=$!
