@@ -1,602 +1,301 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-
     <meta charset="UTF-8">
-
-    <meta
-            name="viewport"
-            content="width=device-width, initial-scale=1.0"
-    >
-
-    <title>
-        CSUS Sustainability Dashboard
-    </title>
-
-
-    <!-- MapLibre CSS -->
-
-    <link
-            rel="stylesheet"
-            href="https://unpkg.com/maplibre-gl@5.7.1/dist/maplibre-gl.css"
-    >
-
-
-    <!-- Your CSS -->
-
-    <link
-            rel="stylesheet"
-            href="style.css"
-    >
-
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CSUS Waste Operations Dashboard</title>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.7.1/dist/maplibre-gl.css">
+    <link rel="stylesheet" href="style.css">
 </head>
-
-
 <body>
+<button class="mobile-menu-button" aria-label="Open navigation" onclick="toggleMenu()">☰</button>
 
+<aside id="sidebar" class="sidebar">
+    <div class="brand">
+        <span class="brand-mark"></span>
+        <div>
+            <strong>CSUS Sustainability</strong>
+            <small>Waste Operations</small>
+        </div>
+    </div>
 
-<!-- ========================================
-     MENU BUTTON
-     ======================================== -->
+    <nav class="nav-list" aria-label="Primary navigation">
+        <button class="nav-link active" data-page="overviewPage" onclick="showPage('overviewPage')">
+            <span class="nav-icon">⌂</span><span>Overview</span>
+        </button>
+        <button class="nav-link" data-page="mapPage" onclick="showPage('mapPage')">
+            <span class="nav-icon">⌖</span><span>Map</span>
+        </button>
+        <button class="nav-link" data-page="binsPage" onclick="showPage('binsPage')">
+            <span class="nav-icon">▤</span><span>Bins</span>
+        </button>
+        <button class="nav-link" data-page="analyticsPage" onclick="showPage('analyticsPage')">
+            <span class="nav-icon">▥</span><span>Analytics</span>
+        </button>
+        <button class="nav-link" data-page="alertsPage" onclick="showPage('alertsPage')">
+            <span class="nav-icon">!</span><span>Alerts</span>
+        </button>
+    </nav>
 
-<button
-        class="menu-button"
-        onclick="toggleMenu()"
->
-    ☰
-</button>
+    <div class="sidebar-footer">
+        <span class="system-dot"></span>
+        <div>
+            <strong>Demo data</strong>
+            <small>Backend integration pending</small>
+        </div>
+    </div>
+</aside>
 
+<main class="app-main">
+    <section id="overviewPage" class="page">
+        <header class="page-header">
+            <div>
+                <p class="eyebrow">Sacramento State</p>
+                <h1>Waste Operations Overview</h1>
+                <p class="page-subtitle">A quick view of bin fullness, sensor health, and collection priorities.</p>
+            </div>
+            <div class="header-meta">
+                <span class="live-badge"><span class="system-dot"></span> Monitoring</span>
+                <span id="lastUpdated" class="muted-text">Updated just now</span>
+            </div>
+        </header>
 
-<!-- ========================================
-     SIDEBAR
-     ======================================== -->
+        <div class="status-grid">
+            <article class="status-card status-empty">
+                <div class="status-card-top"><span class="status-dot"></span><span>Empty</span></div>
+                <strong id="emptyCount" class="status-number">0</strong>
+                <small>Below 25% full</small>
+            </article>
+            <article class="status-card status-partial">
+                <div class="status-card-top"><span class="status-dot"></span><span>Partially Full</span></div>
+                <strong id="partialCount" class="status-number">0</strong>
+                <small>25–69% full</small>
+            </article>
+            <article class="status-card status-nearly">
+                <div class="status-card-top"><span class="status-dot"></span><span>Nearly Full</span></div>
+                <strong id="nearlyCount" class="status-number">0</strong>
+                <small>70–89% full</small>
+            </article>
+            <article class="status-card status-overflow">
+                <div class="status-card-top"><span class="status-dot"></span><span>Overflowing</span></div>
+                <strong id="overflowCount" class="status-number">0</strong>
+                <small>90%+ full</small>
+            </article>
+        </div>
 
-<div
-        id="sidebar"
-        class="sidebar"
->
+        <div class="attention-grid">
+            <button class="attention-card" onclick="showPage('binsPage'); setBinStatusFilter('service')">
+                <span class="attention-icon">↗</span>
+                <span><strong id="needsCollectionCount">0</strong><small>Bins need collection</small></span>
+            </button>
+            <button class="attention-card" onclick="showPage('alertsPage')">
+                <span class="attention-icon">⌁</span>
+                <span><strong id="lowBatteryCount">0</strong><small>Low battery sensors</small></span>
+            </button>
+            <button class="attention-card" onclick="showPage('alertsPage')">
+                <span class="attention-icon">×</span>
+                <span><strong id="offlineCount">0</strong><small>Missed readings</small></span>
+            </button>
+        </div>
 
-    <h2>
-        CSUS Sustainability
-    </h2>
+        <div class="overview-grid">
+            <article class="panel">
+                <div class="panel-heading">
+                    <div><p class="eyebrow">Forecast</p><h2>Predicted Full Soon</h2></div>
+                    <span class="tag">Demo forecast</span>
+                </div>
+                <div id="predictionList" class="compact-list"></div>
+            </article>
 
+            <article class="panel">
+                <div class="panel-heading">
+                    <div><p class="eyebrow">Current load</p><h2>Collection Snapshot</h2></div>
+                    <span id="activeBinCount" class="tag">0 active bins</span>
+                </div>
+                <div class="fill-summary">
+                    <div class="fill-row"><span>Landfill</span><strong id="landfillAverage">0%</strong></div>
+                    <div class="progress-track"><span id="landfillBar"></span></div>
+                    <div class="fill-row"><span>Recycling</span><strong id="recyclingAverage">0%</strong></div>
+                    <div class="progress-track"><span id="recyclingBar"></span></div>
+                    <div class="fill-row"><span>Compost</span><strong id="compostAverage">0%</strong></div>
+                    <div class="progress-track"><span id="compostBar"></span></div>
+                </div>
+            </article>
+        </div>
 
-    <a
-            href="#"
-            onclick="showHome(); return false;"
-    >
-        Overview
-    </a>
+        <article class="panel">
+            <div class="panel-heading">
+                <div><p class="eyebrow">Collection priority</p><h2>Bins Requiring Attention</h2></div>
+                <button class="text-button" onclick="showPage('binsPage'); setBinStatusFilter('service')">View all →</button>
+            </div>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>Bin</th><th>Location</th><th>Highest Fill</th><th>Battery</th><th>Sensor</th><th>Prediction</th></tr></thead>
+                    <tbody id="priorityBinsBody"></tbody>
+                </table>
+            </div>
+        </article>
+    </section>
 
+    <section id="mapPage" class="page hidden">
+        <header class="page-header compact-header">
+            <div><p class="eyebrow">Campus view</p><h1>Bin Map</h1><p class="page-subtitle">View active tri-bins by current fullness status.</p></div>
+            <div class="legend-inline">
+                <span><i class="legend-dot empty"></i>Empty</span>
+                <span><i class="legend-dot partial"></i>Partial</span>
+                <span><i class="legend-dot nearly"></i>Nearly full</span>
+                <span><i class="legend-dot overflow"></i>Overflowing</span>
+            </div>
+        </header>
 
-    <a
-            href="#"
-            onclick="showMap(); return false;"
-    >
-        Map
-    </a>
+        <div class="map-shell">
+            <div id="map"></div>
+            <div class="map-filter-card">
+                <button class="filter-toggle" onclick="toggleFilterMenu()">Filters <span>⌄</span></button>
+                <div id="filterMenu" class="map-filter-menu">
+                    <label class="fullness-filter"><input id="filterOverflow" type="checkbox" checked onchange="updateStatusFilter('overflow', this.checked)"><i class="legend-dot overflow"></i>Overflowing</label>
+                    <label class="fullness-filter"><input id="filterNearly" type="checkbox" checked onchange="updateStatusFilter('nearly', this.checked)"><i class="legend-dot nearly"></i>Nearly full</label>
+                    <label class="fullness-filter"><input id="filterPartial" type="checkbox" checked onchange="updateStatusFilter('partial', this.checked)"><i class="legend-dot partial"></i>Partially full</label>
+                    <label class="fullness-filter"><input id="filterEmpty" type="checkbox" checked onchange="updateStatusFilter('empty', this.checked)"><i class="legend-dot empty"></i>Empty</label>
+                    <div class="filter-divider"></div>
+                    <label class="battery-filter"><input id="lowBatteryOnly" type="checkbox" onchange="toggleLowBatteryOnly()">Low battery only</label>
+                    <small class="filter-note">Shows every low-battery sensor regardless of fullness filters.</small>
+                </div>
+            </div>
+        </div>
+    </section>
 
+    <section id="binsPage" class="page hidden">
+        <header class="page-header">
+            <div><p class="eyebrow">Authorized users</p><h1>Bin Management</h1><p class="page-subtitle">Search, add, edit, deactivate, or relocate campus tri-bins.</p></div>
+            <button class="primary-button" onclick="openAddBin()">+ Add Bin</button>
+        </header>
 
-    <a
-            href="#"
-            onclick="showDashboard(); return false;"
-    >
-        Dashboard
-    </a>
+        <article class="panel">
+            <div class="toolbar">
+                <input id="binSearch" class="search-input" type="search" placeholder="Search bin number or location..." oninput="renderBinsPage()">
+                <select id="binStatusFilter" class="select-input" onchange="renderBinsPage()">
+                    <option value="all">All statuses</option>
+                    <option value="service">Needs collection</option>
+                    <option value="overflow">Overflowing</option>
+                    <option value="nearly">Nearly full</option>
+                    <option value="partial">Partially full</option>
+                    <option value="empty">Empty</option>
+                    <option value="inactive">Inactive</option>
+                </select>
+                <span id="binResultsCount" class="muted-text">0 bins</span>
+            </div>
+            <div class="table-wrap">
+                <table class="data-table management-table">
+                    <thead><tr><th>Bin</th><th>Location</th><th>Status</th><th>Battery</th><th>Last Reading</th><th>State</th><th>Actions</th></tr></thead>
+                    <tbody id="binsTableBody"></tbody>
+                </table>
+            </div>
+        </article>
+    </section>
 
+    <section id="analyticsPage" class="page hidden">
+        <header class="page-header">
+            <div><p class="eyebrow">Operations analysis</p><h1>Analytics</h1><p class="page-subtitle">Historical fill trends and current fullness distribution. Demo history begins in September 2026.</p></div>
+            <button class="secondary-button" onclick="exportData()">⇩ Export CSV</button>
+        </header>
 
-    <a href="#">
-        Edit
-    </a>
+        <div class="analytics-summary-grid">
+            <article class="metric-card"><small>Collection frequency</small><strong id="collectionFrequency">0</strong><span>avg / bin / week</span></article>
+            <article class="metric-card"><small>History available</small><strong>7 days</strong><span>Sep 21–27, 2026 demo readings</span></article>
+        </div>
 
+        <article class="panel history-panel">
+            <div class="panel-heading history-heading">
+                <div>
+                    <p class="eyebrow">Fill history</p>
+                    <h2>Average Fill Over Time</h2>
+                    <p class="chart-note">Landfill, recycling, and compost average fullness. Periods without readings are intentionally shown as unavailable.</p>
+                </div>
+                <div class="range-toggle" aria-label="Chart time range">
+                    <button id="monthRangeButton" class="range-button active" onclick="setAnalyticsRange('month')">Month</button>
+                    <button id="yearRangeButton" class="range-button" onclick="setAnalyticsRange('year')">Year</button>
+                </div>
+            </div>
+
+            <div class="fill-history-legend" aria-hidden="true">
+                <span><i class="series-dot landfill"></i>Landfill</span>
+                <span><i class="series-dot recycling"></i>Recycling</span>
+                <span><i class="series-dot compost"></i>Compost</span>
+                <span class="history-range-label" id="historyRangeLabel">September 2026</span>
+            </div>
+
+            <div id="fillHistoryChart" class="fill-history-chart" role="img" aria-label="Average landfill, recycling, and compost fullness over time"></div>
+            <div id="historyAvailabilityNote" class="history-availability-note">Readings are available for Sep 21–27 only. Earlier dates have no stored history.</div>
+        </article>
+
+        <article class="panel">
+            <div class="panel-heading"><div><p class="eyebrow">Current distribution</p><h2>Bin Fullness</h2></div><span class="tag">Current readings</span></div>
+            <div id="distributionBars" class="distribution-bars"></div>
+        </article>
+    </section>
+
+    <section id="alertsPage" class="page hidden">
+        <header class="page-header">
+            <div><p class="eyebrow">Sensor health</p><h1>Alerts & Notifications</h1><p class="page-subtitle">Review collection and maintenance alerts, then configure how authorized users are notified.</p></div>
+        </header>
+
+        <div class="alert-summary-grid">
+            <article class="alert-summary-card"><span class="alert-symbol danger">!</span><div><strong id="alertOverflowCount">0</strong><small>Collection alerts</small></div></article>
+            <article class="alert-summary-card"><span class="alert-symbol warning">⌁</span><div><strong id="alertBatteryCount">0</strong><small>Low batteries</small></div></article>
+            <article class="alert-summary-card"><span class="alert-symbol neutral">×</span><div><strong id="alertOfflineCount">0</strong><small>Missed readings</small></div></article>
+        </div>
+
+        <div class="alerts-grid">
+            <article class="panel">
+                <div class="panel-heading"><div><p class="eyebrow">Needs action</p><h2>Active Alerts</h2></div></div>
+                <div id="activeAlertsList" class="alert-list"></div>
+            </article>
+            <article class="panel settings-panel">
+                <div class="panel-heading"><div><p class="eyebrow">Authorized users</p><h2>Notification Preferences</h2></div></div>
+                <label class="setting-row"><span><strong>Email notifications</strong><small>Overflow, low battery, and missed-reading alerts</small></span><input id="emailNotifications" type="checkbox" checked></label>
+                <label class="setting-row"><span><strong>Text notifications</strong><small>High-priority collection and maintenance alerts</small></span><input id="textNotifications" type="checkbox"></label>
+                <label class="setting-row"><span><strong>Prediction alerts</strong><small>Notify when a bin is predicted to become full soon</small></span><input id="predictionNotifications" type="checkbox" checked></label>
+                <button class="primary-button full-button" onclick="saveNotificationSettings()">Save Preferences</button>
+                <p class="settings-note">UI only for now. Email/SMS delivery will require backend notification services.</p>
+            </article>
+        </div>
+    </section>
+</main>
+
+<div id="binModal" class="modal-backdrop hidden" onclick="closeModalFromBackdrop(event)">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="binModalTitle">
+        <div class="modal-header"><h2 id="binModalTitle">Add Bin</h2><button class="icon-button" onclick="closeBinModal()">×</button></div>
+        <form id="binForm" onsubmit="saveBinForm(event)">
+            <input id="editingBinOriginal" type="hidden">
+            <label>Bin number<input id="binNumberInput" type="number" min="1" required></label>
+            <label>Location description<input id="binLocationInput" type="text" required></label>
+            <div class="form-grid"><label>Latitude<input id="binLatInput" type="number" step="0.000001" required></label><label>Longitude<input id="binLonInput" type="number" step="0.000001" required></label></div>
+
+            <section id="sensorMaintenanceSection" class="sensor-maintenance hidden" aria-label="Sensor maintenance controls">
+                <div class="sensor-maintenance-heading">
+                    <div><strong>Sensor Maintenance</strong><small>Authorized maintenance tools for this bin.</small></div>
+                    <span id="editSensorHealth" class="sensor-health-badge">On schedule</span>
+                </div>
+                <div class="sensor-maintenance-stats">
+                    <div><small>Battery</small><strong id="editBatteryLevel">--</strong></div>
+                    <div><small>Last reading</small><strong id="editLastReading">--</strong></div>
+                </div>
+                <div class="sensor-maintenance-actions">
+                    <button type="button" class="secondary-button" onclick="replaceEditingBinBattery()">Replace Battery</button>
+                    <button type="button" class="primary-button" onclick="testEditingBinSensor()">Test Sensor</button>
+                </div>
+                <div id="sensorTestResult" class="sensor-test-result hidden" aria-live="polite"></div>
+            </section>
+
+            <div class="modal-actions"><button type="button" class="secondary-button" onclick="closeBinModal()">Cancel</button><button type="submit" class="primary-button">Save Bin</button></div>
+        </form>
+    </div>
 </div>
 
+<div id="toast" class="toast hidden"></div>
 
-<!-- ========================================
-     OVERVIEW PAGE
-     ======================================== -->
-
-<main
-        id="homePage"
-        class="home"
->
-
-    <div class="title-box">
-
-        <h1>
-            CSUS Sustainability
-        </h1>
-
-        <h2>
-            Trash Bin Dashboard
-        </h2>
-
-        <p>
-            Waste monitoring Sacramento State
-        </p>
-
-    </div>
-
-</main>
-
-
-<!-- ========================================
-     MAP PAGE
-     ======================================== -->
-
-<main
-        id="mapPage"
-        class="map-page hidden"
->
-
-
-    <!-- MAP TITLE -->
-
-    <div class="map-title">
-
-        Sac State Tri-Bin Locations
-
-    </div>
-
-
-    <!-- ========================================
-         MAP FILTER
-         ======================================== -->
-
-    <div class="map-filter">
-
-
-        <!-- FILTER BUTTON -->
-
-        <button
-                class="filter-button"
-                onclick="toggleFilterMenu()"
-        >
-            Filter ▼
-        </button>
-
-
-        <!-- FILTER DROPDOWN -->
-
-        <div
-                id="filterMenu"
-                class="filter-menu hidden"
-        >
-
-
-            <!-- ========================================
-                 WASTE FILTER
-                 ======================================== -->
-
-            <div
-                    id="wasteFilterOptions"
-            >
-
-                <div class="filter-mode-label">
-                    Waste Fullness
-                </div>
-
-
-                <!-- FULL -->
-
-                <label class="filter-row">
-
-                    <input
-                            id="filterFull"
-                            type="checkbox"
-                            checked
-                            onchange="updateFilter('waste', 'full', this.checked)"
-                    >
-
-                    <span
-                            class="filter-status-dot waste-dot-full"
-                    ></span>
-
-                    Full
-
-                </label>
-
-
-                <!-- MEDIUM -->
-
-                <label class="filter-row">
-
-                    <input
-                            id="filterMedium"
-                            type="checkbox"
-                            checked
-                            onchange="updateFilter('waste', 'medium', this.checked)"
-                    >
-
-                    <span
-                            class="filter-status-dot waste-dot-medium"
-                    ></span>
-
-                    Medium
-
-                </label>
-
-
-                <!-- LOW -->
-
-                <label class="filter-row">
-
-                    <input
-                            id="filterLow"
-                            type="checkbox"
-                            checked
-                            onchange="updateFilter('waste', 'low', this.checked)"
-                    >
-
-                    <span
-                            class="filter-status-dot waste-dot-low"
-                    ></span>
-
-                    Low
-
-                </label>
-
-            </div>
-
-
-            <!-- DIVIDER -->
-
-            <div class="filter-divider"></div>
-
-
-            <!-- ========================================
-                 BATTERY MODE
-                 ======================================== -->
-
-            <div class="battery-section">
-
-
-                <!-- BATTERY TOGGLE -->
-
-                <label class="battery-mode-option">
-
-                    <input
-                            id="batteryMode"
-                            type="checkbox"
-                            onchange="toggleBatteryMode()"
-                    >
-
-                    Battery
-
-                    <span id="batteryArrow">
-                        ▶
-                    </span>
-
-                </label>
-
-
-                <!-- ========================================
-                     BATTERY FILTER OPTIONS
-                     ======================================== -->
-
-                <div
-                        id="batteryFilterOptions"
-                        class="battery-filter-options hidden"
-                >
-
-
-                    <div class="filter-mode-label">
-                        Battery Level
-                    </div>
-
-
-                    <!-- BATTERY FULL -->
-
-                    <label class="filter-row">
-
-                        <input
-                                id="batteryFull"
-                                type="checkbox"
-                                checked
-                                onchange="updateFilter('battery', 'full', this.checked)"
-                        >
-
-                        <span
-                                class="filter-status-dot battery-full-dot"
-                        ></span>
-
-                        Full
-
-                    </label>
-
-
-                    <!-- BATTERY MEDIUM -->
-
-                    <label class="filter-row">
-
-                        <input
-                                id="batteryMedium"
-                                type="checkbox"
-                                checked
-                                onchange="updateFilter('battery', 'medium', this.checked)"
-                        >
-
-                        <span
-                                class="filter-status-dot battery-medium-dot"
-                        ></span>
-
-                        Medium
-
-                    </label>
-
-
-                    <!-- BATTERY LOW -->
-
-                    <label class="filter-row">
-
-                        <input
-                                id="batteryLow"
-                                type="checkbox"
-                                checked
-                                onchange="updateFilter('battery', 'low', this.checked)"
-                        >
-
-                        <span
-                                class="filter-status-dot battery-low-dot"
-                        ></span>
-
-                        Low
-
-                    </label>
-
-                </div>
-
-            </div>
-
-        </div>
-
-    </div>
-
-
-    <!-- ACTUAL MAP -->
-
-    <div id="map"></div>
-
-</main>
-
-
-<!-- ========================================
-     DASHBOARD PAGE
-     ======================================== -->
-
-<main
-        id="dashboardPage"
-        class="dashboard-page hidden"
->
-
-    <div class="dashboard-container">
-
-
-        <h1>
-            Waste Monitoring Dashboard
-        </h1>
-
-
-        <!-- ========================================
-             TOTAL BINS
-             ======================================== -->
-
-        <div class="total-bins">
-
-            <span id="totalBins">
-                0
-            </span>
-
-            <p>
-                TRI-BINS MONITORED
-            </p>
-
-        </div>
-
-
-        <!-- ========================================
-             AVERAGES
-             ======================================== -->
-
-        <div class="average-section">
-
-
-            <!-- LANDFILL -->
-
-            <div class="average-box">
-
-                <h3>
-                    Landfill
-                </h3>
-
-                <span id="landfillAverage">
-                    0%
-                </span>
-
-            </div>
-
-
-            <!-- RECYCLING -->
-
-            <div class="average-box">
-
-                <h3>
-                    Recycling
-                </h3>
-
-                <span id="recyclingAverage">
-                    0%
-                </span>
-
-            </div>
-
-
-            <!-- COMPOST -->
-
-            <div class="average-box">
-
-                <h3>
-                    Compost
-                </h3>
-
-                <span id="compostAverage">
-                    0%
-                </span>
-
-            </div>
-
-        </div>
-
-
-        <!-- ========================================
-             SEARCH
-             ======================================== -->
-
-        <input
-                id="dashboardSearch"
-                class="dashboard-search"
-                type="text"
-                placeholder="Search bin number or location..."
-                oninput="renderDashboard()"
-        >
-
-
-        <!-- ========================================
-             FULL
-             ======================================== -->
-
-        <div class="tier">
-
-            <button
-                    class="tier-header full-tier"
-                    onclick="toggleTier('fullContent')"
-            >
-
-                <span>
-                    ▼ FULL / NEEDS SERVICE
-                </span>
-
-                <span id="fullCount">
-                    0 bins
-                </span>
-
-            </button>
-
-
-            <div
-                    id="fullContent"
-                    class="tier-content"
-            >
-
-                <div id="fullBins"></div>
-
-            </div>
-
-        </div>
-
-
-        <!-- ========================================
-             MEDIUM
-             ======================================== -->
-
-        <div class="tier">
-
-            <button
-                    class="tier-header medium-tier"
-                    onclick="toggleTier('mediumContent')"
-            >
-
-                <span>
-                    ▶ MEDIUM
-                </span>
-
-                <span id="mediumCount">
-                    0 bins
-                </span>
-
-            </button>
-
-
-            <div
-                    id="mediumContent"
-                    class="tier-content hidden"
-            >
-
-                <div id="mediumBins"></div>
-
-            </div>
-
-        </div>
-
-
-        <!-- ========================================
-             LOW
-             ======================================== -->
-
-        <div class="tier">
-
-            <button
-                    class="tier-header empty-tier"
-                    onclick="toggleTier('emptyContent')"
-            >
-
-                <span>
-                    ▶ EMPTY / LOW
-                </span>
-
-                <span id="emptyCount">
-                    0 bins
-                </span>
-
-            </button>
-
-
-            <div
-                    id="emptyContent"
-                    class="tier-content hidden"
-            >
-
-                <div id="emptyBins"></div>
-
-            </div>
-
-        </div>
-
-
-        <!-- ========================================
-             EXPORT
-             ======================================== -->
-
-        <div class="export-area">
-
-            <button class="export-button">
-
-                ⇩ Export Data
-
-            </button>
-
-        </div>
-
-    </div>
-
-</main>
-
-
-<!-- ========================================
-     MAPLIBRE JAVASCRIPT
-     ======================================== -->
-
-<script
-        src="https://unpkg.com/maplibre-gl@5.7.1/dist/maplibre-gl.js"
-></script>
-
-
-<!-- YOUR JAVASCRIPT -->
-
+<script src="https://unpkg.com/maplibre-gl@5.7.1/dist/maplibre-gl.js"></script>
 <script src="script.js"></script>
-
-
 </body>
-
 </html>

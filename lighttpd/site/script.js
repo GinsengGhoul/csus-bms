@@ -1,385 +1,50 @@
-// ========================================
-// SIDEBAR / NAVIGATION
-// ========================================
-
+// ===============================
+// NAVIGATION
+// ===============================
 function toggleMenu() {
-
-    document
-        .getElementById("sidebar")
-        .classList
-        .toggle("open");
+    document.getElementById("sidebar").classList.toggle("open");
 }
 
+function showPage(pageId) {
+    document.querySelectorAll(".page").forEach(page => page.classList.add("hidden"));
+    const target = document.getElementById(pageId);
+    if (target) target.classList.remove("hidden");
 
-function showHome() {
+    document.querySelectorAll(".nav-link").forEach(link => {
+        link.classList.toggle("active", link.dataset.page === pageId);
+    });
 
-    document
-        .getElementById("mapPage")
-        .classList
-        .add("hidden");
+    document.getElementById("sidebar").classList.remove("open");
 
-    document
-        .getElementById("dashboardPage")
-        .classList
-        .add("hidden");
-
-    document
-        .getElementById("homePage")
-        .classList
-        .remove("hidden");
-
-    document
-        .getElementById("sidebar")
-        .classList
-        .remove("open");
-}
-
-
-function showMap() {
-
-    document
-        .getElementById("homePage")
-        .classList
-        .add("hidden");
-
-    document
-        .getElementById("dashboardPage")
-        .classList
-        .add("hidden");
-
-    document
-        .getElementById("mapPage")
-        .classList
-        .remove("hidden");
-
-    document
-        .getElementById("sidebar")
-        .classList
-        .remove("open");
-
-
-    if (!mapInitialized) {
-        initializeMap();
+    if (pageId === "mapPage") {
+        if (!mapInitialized) initializeMap();
+        setTimeout(() => map && map.resize(), 100);
     }
-
-
-    setTimeout(function () {
-
-        if (map) {
-            map.resize();
-        }
-
-    }, 100);
+    if (pageId === "binsPage") renderBinsPage();
+    if (pageId === "analyticsPage") renderAnalytics();
+    if (pageId === "alertsPage") renderAlerts();
 }
 
-
-function showDashboard() {
-
-    document
-        .getElementById("homePage")
-        .classList
-        .add("hidden");
-
-    document
-        .getElementById("mapPage")
-        .classList
-        .add("hidden");
-
-    document
-        .getElementById("dashboardPage")
-        .classList
-        .remove("hidden");
-
-    document
-        .getElementById("sidebar")
-        .classList
-        .remove("open");
-
-
-    renderDashboard();
-}
-
-
-// ========================================
-// DASHBOARD
-// ========================================
-
-function renderDashboard() {
-
-    const search =
-        document
-            .getElementById("dashboardSearch")
-            .value
-            .toLowerCase();
-
-
-    const filteredBins =
-        bins.filter(function (bin) {
-
-            return (
-
-                bin.bin
-                    .toString()
-                    .includes(search)
-
-                ||
-
-                bin.description
-                    .toLowerCase()
-                    .includes(search)
-
-            );
-
-        });
-
-
-    const fullBins = [];
-    const mediumBins = [];
-    const emptyBins = [];
-
-
-    filteredBins.forEach(function (bin) {
-
-        const highestReading =
-            Math.max(
-
-                bin.waste.landfill,
-
-                bin.waste.recycling,
-
-                bin.waste.compost
-
-            );
-
-
-        if (highestReading >= 80) {
-
-            fullBins.push(bin);
-
-        }
-
-        else if (highestReading >= 50) {
-
-            mediumBins.push(bin);
-
-        }
-
-        else {
-
-            emptyBins.push(bin);
-
-        }
-
-    });
-
-
-    document
-        .getElementById("totalBins")
-        .textContent =
-        bins.length;
-
-
-    document
-        .getElementById("fullCount")
-        .textContent =
-        fullBins.length + " bins";
-
-
-    document
-        .getElementById("mediumCount")
-        .textContent =
-        mediumBins.length + " bins";
-
-
-    document
-        .getElementById("emptyCount")
-        .textContent =
-        emptyBins.length + " bins";
-
-
-    document
-        .getElementById("landfillAverage")
-        .textContent =
-        calculateAverage("landfill") + "%";
-
-
-    document
-        .getElementById("recyclingAverage")
-        .textContent =
-        calculateAverage("recycling") + "%";
-
-
-    document
-        .getElementById("compostAverage")
-        .textContent =
-        calculateAverage("compost") + "%";
-
-
-    document
-        .getElementById("fullBins")
-        .innerHTML =
-        createBinTable(fullBins);
-
-
-    document
-        .getElementById("mediumBins")
-        .innerHTML =
-        createBinTable(mediumBins);
-
-
-    document
-        .getElementById("emptyBins")
-        .innerHTML =
-        createBinTable(emptyBins);
-}
-
-
-function calculateAverage(type) {
-
-    let total = 0;
-
-
-    bins.forEach(function (bin) {
-
-        total +=
-            bin.waste[type];
-
-    });
-
-
-    return Math.round(
-
-        total /
-        bins.length
-
-    );
-}
-
-
-function createBinTable(binList) {
-
-    if (binList.length === 0) {
-
-        return `
-            <p>
-                No bins currently in this tier.
-            </p>
-        `;
-    }
-
-
-    let table = `
-
-        <table class="bin-table">
-
-            <thead>
-
-                <tr>
-
-                    <th>
-                        Bin
-                    </th>
-
-                    <th>
-                        Location
-                    </th>
-
-                    <th>
-                        Trash
-                    </th>
-
-                    <th>
-                        Recycle
-                    </th>
-
-                    <th>
-                        Compost
-                    </th>
-
-                    <th>
-                        Last Reading
-                    </th>
-
-                </tr>
-
-            </thead>
-
-            <tbody>
-    `;
-
-
-    binList.forEach(function (bin) {
-
-        table += `
-
-            <tr>
-
-                <td>
-                    ${bin.bin}
-                </td>
-
-                <td>
-                    ${bin.description}
-                </td>
-
-                <td>
-                    ${bin.waste.landfill}%
-                </td>
-
-                <td>
-                    ${bin.waste.recycling}%
-                </td>
-
-                <td>
-                    ${bin.waste.compost}%
-                </td>
-
-                <td>
-                    ${bin.lastReading.toLocaleString()}
-                </td>
-
-            </tr>
-
-        `;
-
-    });
-
-
-    table += `
-
-            </tbody>
-
-        </table>
-
-    `;
-
-
-    return table;
-}
-
-
-function toggleTier(tierId) {
-
-    document
-        .getElementById(tierId)
-        .classList
-        .toggle("hidden");
-}
-
-
-// ========================================
+// Compatibility wrappers from the previous version.
+function showHome() { showPage("overviewPage"); }
+function showMap() { showPage("mapPage"); }
+function showDashboard() { showPage("overviewPage"); }
+
+// ===============================
 // BIN LOCATIONS
-// ========================================
-
-const bins = [
-
-    {"bin": 2, "description": "Modoc Hall Back Door", "lat": 38.55323, "lon": -121.419},
+// ===============================
+const bins = [{"bin": 2, "description": "Modoc Hall Back Door", "lat": 38.55323, "lon": -121.419},
     {"bin": 3, "description": "Test Bin", "lat": 38.55378, "lon": -121.42},
     {"bin": 4, "description": "Modoc Hall back patio", "lat": 38.55336, "lon": -121.419},
     {"bin": 5, "description": "Test", "lat": 38.55376, "lon": -121.419},
     {"bin": 6, "description": "No location description provided", "lat": 38.5528, "lon": -121.42},
     {"bin": 7, "description": "In front of doorway of Modoc Hall", "lat": 38.55296, "lon": -121.419},
-    {"bin": 8, "description": "Behind the welcome center and near the parking structure 5.", "lat": 38.56471, "lon": -121.428},
+    {
+        "bin": 8,
+        "description": "Behind the welcome center and near the parking structure 5.",
+        "lat": 38.56471,
+        "lon": -121.428
+    },
     {"bin": 9, "description": "Near Utaps entrance and near parking structure 5.", "lat": 38.56447, "lon": -121.428},
     {"bin": 10, "description": "Infront of welcome center", "lat": 38.56448, "lon": -121.428},
     {"bin": 11, "description": "outside of parking structure 5.", "lat": 38.56428, "lon": -121.427},
@@ -389,7 +54,12 @@ const bins = [
     {"bin": 15, "description": "Near apothecary garden", "lat": 38.56507, "lon": -121.428},
     {"bin": 16, "description": "On the side of Facilities main entrance.", "lat": 38.56344, "lon": -121.43},
     {"bin": 17, "description": "Near IM fields, and behind yosemite hall.", "lat": 38.5627, "lon": -121.428},
-    {"bin": 18, "description": "Near IM fields more near yosemite and rockclimbing wall.", "lat": 38.56189, "lon": -121.427},
+    {
+        "bin": 18,
+        "description": "Near IM fields more near yosemite and rockclimbing wall.",
+        "lat": 38.56189,
+        "lon": -121.427
+    },
     {"bin": 19, "description": "Near elevator near solano hall.", "lat": 38.56195, "lon": -121.426},
     {"bin": 20, "description": "Near tennis courts and near some bunches.", "lat": 38.56126, "lon": -121.427},
     {"bin": 21, "description": "Infront of Yosemite hall nad near benches", "lat": 38.56288, "lon": -121.427},
@@ -417,1403 +87,1164 @@ const bins = [
     {"bin": 43, "description": "near state university drive and parking lot 3", "lat": 38.56407, "lon": -121.423},
     {"bin": 44, "description": "located between shasta and riverfront", "lat": 38.564, "lon": -121.424},
     {"bin": 45, "description": "across parking lot 2 and behind del norte hall", "lat": 38.56361, "lon": -121.423},
-    {"bin": 46, "description": "located near parking lot 2, near del norte hall sign and near atms", "lat": 38.56317, "lon": -121.423},
+    {
+        "bin": 46,
+        "description": "located near parking lot 2, near del norte hall sign and near atms",
+        "lat": 38.56317,
+        "lon": -121.423
+    },
     {"bin": 47, "description": "located near del norte hr entrance.", "lat": 38.56311, "lon": -121.424},
-    {"bin": 48, "description": "located near starbucks and riverfront entrance", "lat": 38.56323, "lon": -121.424},
-    {"bin": 49, "description": "located near sitting area outside of starbucks and riverfront", "lat": 38.56321, "lon": -121.424},
-    {"bin": 50, "description": "located near back entrance near seating area near riverfront", "lat": 38.5629, "lon": -121.424},
-    {"bin": 51, "description": "located near main entrance of mendocino hall", "lat": 38.56259, "lon": -121.423},
-    {"bin": 52, "description": "located near north side entrance of sequoia hall", "lat": 38.56238, "lon": -121.423},
-    {"bin": 53, "description": "located near benches, west of sequoia hall", "lat": 38.56231, "lon": -121.423},
-    {"bin": 54, "description": "near main entrance of sequoia hall", "lat": 38.56215, "lon": -121.423},
-    {"bin": 55, "description": "near south end of sequoia hall", "lat": 38.56162, "lon": -121.423},
-    {"bin": 56, "description": "east of sequoia near entrance", "lat": 38.56217, "lon": -121.422},
-    {"bin": 57, "description": "between placer and mendocino hall", "lat": 38.56233, "lon": -121.423},
-    {"bin": 58, "description": "near calaveras and douglass hall", "lat": 38.56255, "lon": -121.424},
-    {"bin": 59, "description": "near douglass hall and benched", "lat": 38.56242, "lon": -121.425},
-    {"bin": 60, "description": "infront of douglass hall", "lat": 38.5623, "lon": -121.425},
-    {"bin": 61, "description": "located outside of kadema hall", "lat": 38.56221, "lon": -121.425},
-    {"bin": 62, "description": "near sitting areas infront of mariposa hall", "lat": 38.56176, "lon": -121.425},
-    {"bin": 63, "description": "near sitting area near alpine hall", "lat": 38.56195, "lon": -121.424},
-    {"bin": 64, "description": "near sitting area near alpine and placer hall", "lat": 38.56194, "lon": -121.424},
-    {"bin": 65, "description": "near sitting area of brighton and alpine hall", "lat": 38.5615, "lon": -121.424},
-    {"bin": 66, "description": "infront of alpine hall", "lat": 38.56153, "lon": -121.425},
-    {"bin": 67, "description": "located between mariposa and eurka hall", "lat": 38.56164, "lon": -121.425},
-    {"bin": 68, "description": "infront of brighton hall", "lat": 38.56119, "lon": -121.425},
-    {"bin": 69, "description": "near brighton hall sign", "lat": 38.56116, "lon": -121.424},
-    {"bin": 70, "description": "located near brighton hall and humboldt", "lat": 38.56125, "lon": -121.423},
-    {"bin": 71, "description": "infront of brighton hall", "lat": 38.56145, "lon": -121.424},
-    {"bin": 72, "description": "near moraga and sinclair rd near eureka hall", "lat": 38.56078, "lon": -121.425},
-    {"bin": 73, "description": "located near tenías courts and parking structure 1", "lat": 38.56047, "lon": -121.426},
-    {"bin": 74, "description": "near softball stadium, near college town drive and bus stop.", "lat": 38.55988, "lon": -121.428},
-    {"bin": 75, "description": "near elevators of solano", "lat": 38.56182, "lon": -121.426},
-    {"bin": 76, "description": "Located across of eurka hall and near library quad", "lat": 38.56066, "lon": -121.425},
-    {"bin": 77, "description": "located infront of Capistrano hall", "lat": 38.56018, "lon": -121.426},
-    {"bin": 78, "description": "located between parking structure 1 and capistrano hall", "lat": 38.5599, "lon": -121.426},
-    {"bin": 79, "description": "located behind saigon bay express pho", "lat": 38.5603, "lon": -121.425},
-    {"bin": 80, "description": "located infront of saigon bay express pho", "lat": 38.56016, "lon": -121.425},
-    {"bin": 81, "description": "west of library and near amador hall.", "lat": 38.55974, "lon": -121.424},
-    {"bin": 82, "description": "near sitting area near saigon bay express pho", "lat": 38.55965, "lon": -121.425},
-    {"bin": 83, "description": "near capistrano hall", "lat": 38.55975, "lon": -121.425},
-    {"bin": 84, "description": "near library quad", "lat": 38.56027, "lon": -121.424},
-    {"bin": 85, "description": "near libray entrance", "lat": 38.5602, "lon": -121.424},
-    {"bin": 86, "description": "near library entrance", "lat": 38.56017, "lon": -121.424},
-    {"bin": 87, "description": "near wileety and infront of library entrance", "lat": 38.56021, "lon": -121.424},
-    {"bin": 88, "description": "near library and union", "lat": 38.56043, "lon": -121.424},
-    {"bin": 89, "description": "near tschannen and library", "lat": 38.56042, "lon": -121.424},
-    {"bin": 90, "description": "near library quad going to grass area", "lat": 38.5605, "lon": -121.424},
-    {"bin": 91, "description": "near library quad and grass area", "lat": 38.56049, "lon": -121.424},
-    {"bin": 92, "description": "neat tschannen", "lat": 38.56072, "lon": -121.424},
-    {"bin": 93, "description": "located near stairs near guy west bridge", "lat": 38.56147, "lon": -121.422},
-    {"bin": 94, "description": "up the stairs going to guy west bridge between two benches", "lat": 38.56159, "lon": -121.422},
-    {"bin": 95, "description": "located near riverside hall and tschannen", "lat": 38.56074, "lon": -121.422},
-    {"bin": 96, "description": "infront of riverside hall", "lat": 38.56103, "lon": -121.422},
-    {"bin": 97, "description": "behind tschannen and state university drive", "lat": 38.56089, "lon": -121.421},
-    {"bin": 98, "description": "near stairs outside of tschannen", "lat": 38.56057, "lon": -121.422},
-    {"bin": 99, "description": "located infront it tschannen", "lat": 38.56059, "lon": -121.421},
-    {"bin": 100, "description": "near parking near university store, and tschannen", "lat": 38.5603, "lon": -121.421},
-    {"bin": 101, "description": "near parking near university’s store and tschannen", "lat": 38.56021, "lon": -121.421},
-    {"bin": 102, "description": "near tschannen and university store", "lat": 38.56041, "lon": -121.421},
-    {"bin": 103, "description": "located on 2nd floor near entrance of tschannen", "lat": 38.56061, "lon": -121.421},
-    {"bin": 104, "description": "near hornet express bus stop near state university drive", "lat": 38.5602, "lon": -121.42},
-    {"bin": 105, "description": "infront of hornet book store", "lat": 38.55983, "lon": -121.421},
-    {"bin": 106, "description": "near subway and hornet book store", "lat": 38.55977, "lon": -121.421},
-    {"bin": 107, "description": "located in between bookstore and union", "lat": 38.55965, "lon": -121.421},
-    {"bin": 108, "description": "near tschannen and union", "lat": 38.56015, "lon": -121.422},
-    {"bin": 109, "description": "infront of union and near peak adventure", "lat": 38.56023, "lon": -121.422},
-    {"bin": 110, "description": "near union and peak adventures", "lat": 38.56037, "lon": -121.422},
-    {"bin": 111, "description": "near water fountain infront of union", "lat": 38.55955, "lon": -121.421},
-    {"bin": 112, "description": "infront of serna plaza", "lat": 38.55943, "lon": -121.421},
-    {"bin": 113, "description": "near union entrance, near food court", "lat": 38.55965, "lon": -121.422},
-    {"bin": 114, "description": "located near food court", "lat": 38.55976, "lon": -121.422},
-    {"bin": 115, "description": "infront of union entrance near food court", "lat": 38.55973, "lon": -121.422},
-    {"bin": 116, "description": "near union book store and union entrance", "lat": 38.56002, "lon": -121.423},
-    {"bin": 117, "description": "near tschannen and union book store’s", "lat": 38.5592, "lon": -121.423},
-    {"bin": 118, "description": "near union and round table entrance", "lat": 38.55928, "lon": -121.423},
-    {"bin": 119, "description": "Near airc and library", "lat": 38.55898, "lon": -121.424},
-    {"bin": 120, "description": "near library entrance south", "lat": 38.55918, "lon": -121.424},
-    {"bin": 121, "description": "located near lower level of library and tahoe hall", "lat": 38.55888, "lon": -121.424},
-    {"bin": 122, "description": "near amador hall", "lat": 38.55919, "lon": -121.424},
-    {"bin": 123, "description": "near amador hall near baseball/ practice fields", "lat": 38.55897, "lon": -121.425},
-    {"bin": 124, "description": "located near amador hall, practice fields and tahoe hall", "lat": 38.55861, "lon": -121.425},
-    {"bin": 125, "description": "infront of tahoe hall", "lat": 38.55844, "lon": -121.424},
-    {"bin": 126, "description": "infront of tahoe hall", "lat": 38.55862, "lon": -121.424},
-    {"bin": 127, "description": "infront of tahoe hall towards the well", "lat": 38.5582, "lon": -121.424},
-    {"bin": 128, "description": "infront of tahoe hall and practice fields", "lat": 38.55803, "lon": -121.424},
-    {"bin": 129, "description": "parking structure 5", "lat": 38.56369, "lon": -121.429},
-    {"bin": 130, "description": "parking structure 5 near stairs and near welcome center", "lat": 38.56411, "lon": -121.428},
-    {"bin": 131, "description": "2nd level of parking structure near welcome center", "lat": 38.56423, "lon": -121.428},
-    {"bin": 132, "description": "2nd level of parking structure 5", "lat": 38.56367, "lon": -121.429},
-    {"bin": 133, "description": "parking structure 5 level 3 near welcome center", "lat": 38.5642, "lon": -121.428},
-    {"bin": 134, "description": "outside of the well", "lat": 38.55707, "lon": -121.423},
-    {"bin": 135, "description": "between bencia hall, the well and tahoe hall", "lat": 38.55791, "lon": -121.423},
-    {"bin": 136, "description": "near tahoe hall stairs and near airc with library", "lat": 38.55883, "lon": -121.423},
-    {"bin": 137, "description": "PS5 level 3 towards facilities", "lat": 38.56374, "lon": -121.429},
-    {"bin": 138, "description": "PS5 LEVEL 4 near welcome center", "lat": 38.56416, "lon": -121.428},
-    {"bin": 139, "description": "zone b PS5 level 4 near facilities", "lat": 38.56374, "lon": -121.429},
-    {"bin": 140, "description": "PS5 LEVEL 5 near welcome center zone b", "lat": 38.56429, "lon": -121.428},
-    {"bin": 141, "description": "ps5 lvl 5 near facilities zone b", "lat": 38.56382, "lon": -121.429},
-    {"bin": 142, "description": "located near serna plaza", "lat": 38.55987, "lon": -121.422},
-    {"bin": 143, "description": "Located outside Benicia hall zone a", "lat": 38.55794, "lon": -121.422},
-    {"bin": 144, "description": "Located outside children center zone a", "lat": 38.55871, "lon": -121.42},
-    {"bin": 145, "description": "Located outside of side entrance or art commons zone a", "lat": 38.55808, "lon": -121.42},
-    {"bin": 146, "description": "Located in front of campus police zone a", "lat": 38.55753, "lon": -121.42},
-    {"bin": 147, "description": "Side entrance of campus police zone a", "lat": 38.5573, "lon": -121.42},
-    {"bin": 148, "description": "located behind the well zone a", "lat": 38.5564, "lon": -121.425},
-    {"bin": 149, "description": "Located near the well and stadium zone a", "lat": 38.5561, "lon": -121.425},
-    {"bin": 150, "description": "Located near gate near stadium zone a", "lat": 38.55598, "lon": -121.424},
-    {"bin": 151, "description": "In front of broad athletic facility zone a", "lat": 38.5546, "lon": -121.423},
-    {"bin": 152, "description": "In front of alumni center zone a", "lat": 38.55488, "lon": -121.421},
-    {"bin": 153, "description": "Rear entrance of alumni center zone a", "lat": 38.55457, "lon": -121.421},
-    {"bin": 154, "description": "In front of sierra hall zone b", "lat": 38.56689, "lon": -121.426},
-    {"bin": 155, "description": "Located near dinning coms and sierra hall zone b", "lat": 38.56681, "lon": -121.426},
-    {"bin": 156, "description": "Located near Draper hall and hornet coms zone b", "lat": 38.56689, "lon": -121.426},
-    {"bin": 157, "description": "Located near Jenkins and hornet coms zone b", "lat": 38.56696, "lon": -121.425},
-    {"bin": 158, "description": "Located infront of Draper hall zone b", "lat": 38.5672, "lon": -121.425},
-    {"bin": 159, "description": "Located infront of Jenkins hall zone b", "lat": 38.5669, "lon": -121.425},
-    {"bin": 160, "description": "Located infront of hornet dinning coms zone b", "lat": 38.56722, "lon": -121.426},
-    {"bin": 161, "description": "Located near behind Draper hall zone b", "lat": 38.56746, "lon": -121.425},
-    {"bin": 162, "description": "Located infront of Jenkins hall zone b", "lat": 38.56669, "lon": -121.425},
-    {"bin": 163, "description": "Located behind sierra hall zone b", "lat": 38.56684, "lon": -121.427},
-    {"bin": 164, "description": "Located between Klamath and sierra hall zone b", "lat": 38.56656, "lon": -121.427},
-    {"bin": 165, "description": "Located infront of Klamath hall", "lat": 38.56645, "lon": -121.427},
-    {"bin": 166, "description": "Located infront of American River Courtyard Zone b", "lat": 38.56608, "lon": -121.426},
-    {"bin": 167, "description": "Located infront of ARC zone b", "lat": 38.56597, "lon": -121.426},
-    {"bin": 168, "description": "Infront of ARC zone b", "lat": 38.56589, "lon": -121.426},
-    {"bin": 169, "description": "Near sitting area of ARC market zone b", "lat": 38.56593, "lon": -121.426},
-    {"bin": 170, "description": "Located infront of ARC market near sitting area", "lat": 38.56586, "lon": -121.426},
-    {"bin": 171, "description": "Infront of ARC market near parking lot, zone b", "lat": 38.56582, "lon": -121.426},
-    {"bin": 172, "description": "Located near sitting area near ARC market between two trees zone b", "lat": 38.56578, "lon": -121.426},
-    {"bin": 173, "description": "Near basketball court behind dinning coms zone b", "lat": 38.56779, "lon": -121.426},
-    {"bin": 174, "description": "Located in the pool area", "lat": 38.56771, "lon": -121.425},
-    {"bin": 175, "description": "Practice Field Permanent Tri-bin", "lat": 38.55681, "lon": -121.425},
-    {"bin": 176, "description": "Stadium Permanent Tri-bin", "lat": 38.55524, "lon": -121.423},
-    {"bin": 177, "description": "Stadium Permanent Tri-bin", "lat": 38.55488, "lon": -121.423},
-    {"bin": 178, "description": "Baseball Field Permanent Tri-Bin", "lat": 38.55841, "lon": -121.426},
-    {"bin": 179, "description": "Beach Volleyball Permanent Tri-bin", "lat": 38.55996, "lon": -121.428},
-    {"bin": 180, "description": "Softball Field Permanent Tri-bin", "lat": 38.56061, "lon": -121.428},
-    {"bin": 181, "description": "Soccer Field Permanent Tri-bin", "lat": 38.56126, "lon": -121.428},
-    {"bin": 182, "description": "Soccer Field Permanent Tri-bin", "lat": 38.56168, "lon": -121.428},
-    {"bin": 183, "description": "Practice Field Permanent Tri-bin", "lat": 38.55747, "lon": -121.425},
-    {"bin": 184, "description": "Stadium Permanent Tri-bin", "lat": 38.55594, "lon": -121.423},
-    {"bin": 185, "description": "Stadium Permanent Tri-bin", "lat": 38.55669, "lon": -121.423},
-    {"bin": 186, "description": "Stadium Permanent Tri-bin", "lat": 38.55632, "lon": -121.423},
-    {"bin": 187, "description": "Stadium Permanent Tri-bin", "lat": 38.55656, "lon": -121.422},
-    {"bin": 188, "description": "Stadium Permanent Tri-bin", "lat": 38.55641, "lon": -121.423},
-    {"bin": 189, "description": "Stadium Permanent Tri-bin", "lat": 38.55615, "lon": -121.424},
-    {"bin": 190, "description": "Stadium Permanent Tri-bin", "lat": 38.55565, "lon": -121.424},
-    {"bin": 191, "description": "Stadium Permanent Tri-bin", "lat": 38.55498, "lon": -121.424},
-    {"bin": 192, "description": "Stadium Permanent Tri-bin", "lat": 38.55527, "lon": -121.422},
-    {"bin": 193, "description": "Stadium Permanent Tri-bin", "lat": 38.55578, "lon": -121.422},
-    {"bin": 194, "description": "Lot 2 Permanent Tri-bin", "lat": 38.5637, "lon": -121.423},
-    {"bin": 195, "description": "Lot 2 Permanent Tri-bin", "lat": 38.56442, "lon": -121.423},
-    {"bin": 196, "description": "Bookstore Tri-bin", "lat": 38.56008, "lon": -121.421},
-    {"bin": 197, "description": "Stadium Tri-Bin", "lat": 38.55544, "lon": -121.424},
-    {"bin": 198, "description": "Stadium Tri-Bin", "lat": 38.55565, "lon": -121.424},
-    {"bin": 199, "description": "Stadium Tri-Bin", "lat": 38.55503, "lon": -121.424},
-    {"bin": 200, "description": "No location description provided", "lat": 38.55632, "lon": -121.423},
-    {"bin": 201, "description": "No location description provided", "lat": 38.55546, "lon": -121.422},
-    {"bin": 202, "description": "No location description provided", "lat": 38.56034, "lon": -121.428},
-    {"bin": 203, "description": "No location description provided", "lat": 38.56109, "lon": -121.429},
-    {"bin": 204, "description": "No location description provided", "lat": 38.55664, "lon": -121.421}
+    {
+        "bin": 48,
+        "description": "located near starbucks and riverfront entrance",
+        "lat": 38.56323,
+        "lon": -121.424
+    }, {
+        "bin": 49,
+        "description": "located near sitting area outside of starbucks and riverfront",
+        "lat": 38.56321,
+        "lon": -121.424
+    }, {
+        "bin": 50,
+        "description": "located near back entrance near seating area near riverfront",
+        "lat": 38.5629,
+        "lon": -121.424
+    }, {
+        "bin": 51,
+        "description": "located near main entrance of mendocino hall",
+        "lat": 38.56259,
+        "lon": -121.423
+    }, {
+        "bin": 52,
+        "description": "located near north side entrance of sequoia hall",
+        "lat": 38.56238,
+        "lon": -121.423
+    }, {
+        "bin": 53,
+        "description": "located near benches, west of sequoia hall",
+        "lat": 38.56231,
+        "lon": -121.423
+    }, {"bin": 54, "description": "near main entrance of sequoia hall", "lat": 38.56215, "lon": -121.423}, {
+        "bin": 55,
+        "description": "near south end of sequoia hall",
+        "lat": 38.56162,
+        "lon": -121.423
+    }, {"bin": 56, "description": "east of sequoia near entrance", "lat": 38.56217, "lon": -121.422}, {
+        "bin": 57,
+        "description": "between placer and mendocino hall",
+        "lat": 38.56233,
+        "lon": -121.423
+    }, {"bin": 58, "description": "near calaveras and douglass hall", "lat": 38.56255, "lon": -121.424}, {
+        "bin": 59,
+        "description": "near douglass hall and benched",
+        "lat": 38.56242,
+        "lon": -121.425
+    }, {"bin": 60, "description": "infront of douglass hall", "lat": 38.5623, "lon": -121.425}, {
+        "bin": 61,
+        "description": "located outside of kadema hall",
+        "lat": 38.56221,
+        "lon": -121.425
+    }, {
+        "bin": 62,
+        "description": "near sitting areas infront of mariposa hall",
+        "lat": 38.56176,
+        "lon": -121.425
+    }, {"bin": 63, "description": "near sitting area near alpine hall", "lat": 38.56195, "lon": -121.424}, {
+        "bin": 64,
+        "description": "near sitting area near alpine and placer hall",
+        "lat": 38.56194,
+        "lon": -121.424
+    }, {
+        "bin": 65,
+        "description": "near sitting area of brighton and alpine hall",
+        "lat": 38.5615,
+        "lon": -121.424
+    }, {"bin": 66, "description": "infront of alpine hall", "lat": 38.56153, "lon": -121.425}, {
+        "bin": 67,
+        "description": "located between mariposa and eurka hall",
+        "lat": 38.56164,
+        "lon": -121.425
+    }, {"bin": 68, "description": "infront of brighton hall", "lat": 38.56119, "lon": -121.425}, {
+        "bin": 69,
+        "description": "near brighton hall sign",
+        "lat": 38.56116,
+        "lon": -121.424
+    }, {
+        "bin": 70,
+        "description": "located near brighton hall and humboldt",
+        "lat": 38.56125,
+        "lon": -121.423
+    }, {"bin": 71, "description": "infront of brighton hall", "lat": 38.56145, "lon": -121.424}, {
+        "bin": 72,
+        "description": "near moraga and sinclair rd near eureka hall",
+        "lat": 38.56078,
+        "lon": -121.425
+    }, {
+        "bin": 73,
+        "description": "located near tenías courts and parking structure 1",
+        "lat": 38.56047,
+        "lon": -121.426
+    }, {
+        "bin": 74,
+        "description": "near softball stadium, near college town drive and bus stop.",
+        "lat": 38.55988,
+        "lon": -121.428
+    }, {"bin": 75, "description": "near elevators of solano", "lat": 38.56182, "lon": -121.426}, {
+        "bin": 76,
+        "description": "Located across of eurka hall and near library quad",
+        "lat": 38.56066,
+        "lon": -121.425
+    }, {"bin": 77, "description": "located infront of Capistrano hall", "lat": 38.56018, "lon": -121.426}, {
+        "bin": 78,
+        "description": "located between parking structure 1 and capistrano hall",
+        "lat": 38.5599,
+        "lon": -121.426
+    }, {"bin": 79, "description": "located behind saigon bay express pho", "lat": 38.5603, "lon": -121.425}, {
+        "bin": 80,
+        "description": "located infront of saigon bay express pho",
+        "lat": 38.56016,
+        "lon": -121.425
+    }, {
+        "bin": 81,
+        "description": "west of library and near amador hall.",
+        "lat": 38.55974,
+        "lon": -121.424
+    }, {
+        "bin": 82,
+        "description": "near sitting area near saigon bay express pho",
+        "lat": 38.55965,
+        "lon": -121.425
+    }, {"bin": 83, "description": "near capistrano hall", "lat": 38.55975, "lon": -121.425}, {
+        "bin": 84,
+        "description": "near library quad",
+        "lat": 38.56027,
+        "lon": -121.424
+    }, {"bin": 85, "description": "near libray entrance", "lat": 38.5602, "lon": -121.424}, {
+        "bin": 86,
+        "description": "near library entrance",
+        "lat": 38.56017,
+        "lon": -121.424
+    }, {
+        "bin": 87,
+        "description": "near wileety and infront of library entrance",
+        "lat": 38.56021,
+        "lon": -121.424
+    }, {"bin": 88, "description": "near library and union", "lat": 38.56043, "lon": -121.424}, {
+        "bin": 89,
+        "description": "near tschannen and library",
+        "lat": 38.56042,
+        "lon": -121.424
+    }, {"bin": 90, "description": "near library quad going to grass area", "lat": 38.5605, "lon": -121.424}, {
+        "bin": 91,
+        "description": "near library quad and grass area",
+        "lat": 38.56049,
+        "lon": -121.424
+    }, {"bin": 92, "description": "neat tschannen", "lat": 38.56072, "lon": -121.424}, {
+        "bin": 93,
+        "description": "located near stairs near guy west bridge",
+        "lat": 38.56147,
+        "lon": -121.422
+    }, {
+        "bin": 94,
+        "description": "up the stairs going to guy west bridge between two benches",
+        "lat": 38.56159,
+        "lon": -121.422
+    }, {
+        "bin": 95,
+        "description": "located near riverside hall and tschannen",
+        "lat": 38.56074,
+        "lon": -121.422
+    }, {"bin": 96, "description": "infront of riverside hall", "lat": 38.56103, "lon": -121.422}, {
+        "bin": 97,
+        "description": "behind tschannen and state university drive",
+        "lat": 38.56089,
+        "lon": -121.421
+    }, {"bin": 98, "description": "near stairs outside of tschannen", "lat": 38.56057, "lon": -121.422}, {
+        "bin": 99,
+        "description": "located infront it tschannen",
+        "lat": 38.56059,
+        "lon": -121.421
+    }, {
+        "bin": 100,
+        "description": "near parking near university store, and tschannen",
+        "lat": 38.5603,
+        "lon": -121.421
+    }, {
+        "bin": 101,
+        "description": "near parking near university’s store and tschannen",
+        "lat": 38.56021,
+        "lon": -121.421
+    }, {
+        "bin": 102,
+        "description": "near tschannen and university store",
+        "lat": 38.56041,
+        "lon": -121.421
+    }, {
+        "bin": 103,
+        "description": "located on 2nd floor near entrance of tschannen",
+        "lat": 38.56061,
+        "lon": -121.421
+    }, {
+        "bin": 104,
+        "description": "near hornet express bus stop near state university drive",
+        "lat": 38.5602,
+        "lon": -121.42
+    }, {"bin": 105, "description": "infront of hornet book store", "lat": 38.55983, "lon": -121.421}, {
+        "bin": 106,
+        "description": "near subway and hornet book store",
+        "lat": 38.55977,
+        "lon": -121.421
+    }, {
+        "bin": 107,
+        "description": "located in between bookstore and union",
+        "lat": 38.55965,
+        "lon": -121.421
+    }, {"bin": 108, "description": "near tschannen and union", "lat": 38.56015, "lon": -121.422}, {
+        "bin": 109,
+        "description": "infront of union and near peak adventure",
+        "lat": 38.56023,
+        "lon": -121.422
+    }, {"bin": 110, "description": "near union and peak adventures", "lat": 38.56037, "lon": -121.422}, {
+        "bin": 111,
+        "description": "near water fountain infront of union",
+        "lat": 38.55955,
+        "lon": -121.421
+    }, {"bin": 112, "description": "infront of serna plaza", "lat": 38.55943, "lon": -121.421}, {
+        "bin": 113,
+        "description": "near union entrance, near food court",
+        "lat": 38.55965,
+        "lon": -121.422
+    }, {"bin": 114, "description": "located near food court", "lat": 38.55976, "lon": -121.422}, {
+        "bin": 115,
+        "description": "infront of union entrance near food court",
+        "lat": 38.55973,
+        "lon": -121.422
+    }, {
+        "bin": 116,
+        "description": "near union book store and union entrance",
+        "lat": 38.56002,
+        "lon": -121.423
+    }, {
+        "bin": 117,
+        "description": "near tschannen and union book store’s",
+        "lat": 38.5592,
+        "lon": -121.423
+    }, {
+        "bin": 118,
+        "description": "near union and round table entrance",
+        "lat": 38.55928,
+        "lon": -121.423
+    }, {"bin": 119, "description": "Near airc and library", "lat": 38.55898, "lon": -121.424}, {
+        "bin": 120,
+        "description": "near library entrance south",
+        "lat": 38.55918,
+        "lon": -121.424
+    }, {
+        "bin": 121,
+        "description": "located near lower level of library and tahoe hall",
+        "lat": 38.55888,
+        "lon": -121.424
+    }, {"bin": 122, "description": "near amador hall", "lat": 38.55919, "lon": -121.424}, {
+        "bin": 123,
+        "description": "near amador hall near baseball/ practice fields",
+        "lat": 38.55897,
+        "lon": -121.425
+    }, {
+        "bin": 124,
+        "description": "located near amador hall, practice fields and tahoe hall",
+        "lat": 38.55861,
+        "lon": -121.425
+    }, {"bin": 125, "description": "infront of tahoe hall", "lat": 38.55844, "lon": -121.424}, {
+        "bin": 126,
+        "description": "infront of tahoe hall",
+        "lat": 38.55862,
+        "lon": -121.424
+    }, {
+        "bin": 127,
+        "description": "infront of tahoe hall towards the well",
+        "lat": 38.5582,
+        "lon": -121.424
+    }, {
+        "bin": 128,
+        "description": "infront of tahoe hall and practice fields",
+        "lat": 38.55803,
+        "lon": -121.424
+    }, {"bin": 129, "description": "parking structure 5", "lat": 38.56369, "lon": -121.429}, {
+        "bin": 130,
+        "description": "parking structure 5 near stairs and near welcome center",
+        "lat": 38.56411,
+        "lon": -121.428
+    }, {
+        "bin": 131,
+        "description": "2nd level of parking structure near welcome center",
+        "lat": 38.56423,
+        "lon": -121.428
+    }, {"bin": 132, "description": "2nd level of parking structure 5", "lat": 38.56367, "lon": -121.429}, {
+        "bin": 133,
+        "description": "parking structure 5 level 3 near welcome center",
+        "lat": 38.5642,
+        "lon": -121.428
+    }, {"bin": 134, "description": "outside of the well", "lat": 38.55707, "lon": -121.423}, {
+        "bin": 135,
+        "description": "between bencia hall, the well and tahoe hall",
+        "lat": 38.55791,
+        "lon": -121.423
+    }, {
+        "bin": 136,
+        "description": "near tahoe hall stairs and near airc with library",
+        "lat": 38.55883,
+        "lon": -121.423
+    }, {"bin": 137, "description": "PS5 level 3 towards facilities", "lat": 38.56374, "lon": -121.429}, {
+        "bin": 138,
+        "description": "PS5 LEVEL 4 near welcome center",
+        "lat": 38.56416,
+        "lon": -121.428
+    }, {"bin": 139, "description": "zone b PS5 level 4 near facilities", "lat": 38.56374, "lon": -121.429}, {
+        "bin": 140,
+        "description": "PS5 LEVEL 5 near welcome center zone b",
+        "lat": 38.56429,
+        "lon": -121.428
+    }, {"bin": 141, "description": "ps5 lvl 5 near facilities zone b", "lat": 38.56382, "lon": -121.429}, {
+        "bin": 142,
+        "description": "located near serna plaza",
+        "lat": 38.55987,
+        "lon": -121.422
+    }, {
+        "bin": 143,
+        "description": "Located outside Benicia hall zone a",
+        "lat": 38.55794,
+        "lon": -121.422
+    }, {
+        "bin": 144,
+        "description": "Located outside children center zone a",
+        "lat": 38.55871,
+        "lon": -121.42
+    }, {
+        "bin": 145,
+        "description": "Located outside of side entrance or art commons zone a",
+        "lat": 38.55808,
+        "lon": -121.42
+    }, {
+        "bin": 146,
+        "description": "Located in front of campus police zone a",
+        "lat": 38.55753,
+        "lon": -121.42
+    }, {
+        "bin": 147,
+        "description": "Side entrance of campus police zone a",
+        "lat": 38.5573,
+        "lon": -121.42
+    }, {"bin": 148, "description": "located behind the well zone a", "lat": 38.5564, "lon": -121.425}, {
+        "bin": 149,
+        "description": "Located near the well and stadium zone a",
+        "lat": 38.5561,
+        "lon": -121.425
+    }, {
+        "bin": 150,
+        "description": "Located near gate near stadium zone a",
+        "lat": 38.55598,
+        "lon": -121.424
+    }, {
+        "bin": 151,
+        "description": "In front of broad athletic facility zone a",
+        "lat": 38.5546,
+        "lon": -121.423
+    }, {"bin": 152, "description": "In front of alumni center zone a", "lat": 38.55488, "lon": -121.421}, {
+        "bin": 153,
+        "description": "Rear entrance of alumni center zone a",
+        "lat": 38.55457,
+        "lon": -121.421
+    }, {"bin": 154, "description": "In front of sierra hall zone b", "lat": 38.56689, "lon": -121.426}, {
+        "bin": 155,
+        "description": "Located near dinning coms and sierra hall zone b",
+        "lat": 38.56681,
+        "lon": -121.426
+    }, {
+        "bin": 156,
+        "description": "Located near Draper hall and hornet coms zone b",
+        "lat": 38.56689,
+        "lon": -121.426
+    }, {
+        "bin": 157,
+        "description": "Located near Jenkins and hornet coms zone b",
+        "lat": 38.56696,
+        "lon": -121.425
+    }, {
+        "bin": 158,
+        "description": "Located infront of Draper hall zone b",
+        "lat": 38.5672,
+        "lon": -121.425
+    }, {
+        "bin": 159,
+        "description": "Located infront of Jenkins hall zone b",
+        "lat": 38.5669,
+        "lon": -121.425
+    }, {
+        "bin": 160,
+        "description": "Located infront of hornet dinning coms zone b",
+        "lat": 38.56722,
+        "lon": -121.426
+    }, {
+        "bin": 161,
+        "description": "Located near behind Draper hall zone b",
+        "lat": 38.56746,
+        "lon": -121.425
+    }, {
+        "bin": 162,
+        "description": "Located infront of Jenkins hall zone b",
+        "lat": 38.56669,
+        "lon": -121.425
+    }, {"bin": 163, "description": "Located behind sierra hall zone b", "lat": 38.56684, "lon": -121.427}, {
+        "bin": 164,
+        "description": "Located between Klamath and sierra hall zone b",
+        "lat": 38.56656,
+        "lon": -121.427
+    }, {"bin": 165, "description": "Located infront of Klamath hall", "lat": 38.56645, "lon": -121.427}, {
+        "bin": 166,
+        "description": "Located infront of American River Courtyard Zone b",
+        "lat": 38.56608,
+        "lon": -121.426
+    }, {"bin": 167, "description": "Located infront of ARC zone b", "lat": 38.56597, "lon": -121.426}, {
+        "bin": 168,
+        "description": "Infront of ARC zone b",
+        "lat": 38.56589,
+        "lon": -121.426
+    }, {
+        "bin": 169,
+        "description": "Near sitting area of ARC market zone b",
+        "lat": 38.56593,
+        "lon": -121.426
+    }, {
+        "bin": 170,
+        "description": "Located infront of ARC market near sitting area",
+        "lat": 38.56586,
+        "lon": -121.426
+    }, {
+        "bin": 171,
+        "description": "Infront of ARC market near parking lot, zone b",
+        "lat": 38.56582,
+        "lon": -121.426
+    }, {
+        "bin": 172,
+        "description": "Located near sitting area near ARC market between two trees zone b",
+        "lat": 38.56578,
+        "lon": -121.426
+    }, {
+        "bin": 173,
+        "description": "Near basketball court behind dinning coms zone b",
+        "lat": 38.56779,
+        "lon": -121.426
+    }, {"bin": 174, "description": "Located in the pool area", "lat": 38.56771, "lon": -121.425}, {
+        "bin": 175,
+        "description": "Practice Field Permanent Tri-bin",
+        "lat": 38.55681,
+        "lon": -121.425
+    }, {"bin": 176, "description": "Stadium Permanent Tri-bin", "lat": 38.55524, "lon": -121.423}, {
+        "bin": 177,
+        "description": "Stadium Permanent Tri-bin",
+        "lat": 38.55488,
+        "lon": -121.423
+    }, {"bin": 178, "description": "Baseball Field Permanent Tri-Bin", "lat": 38.55841, "lon": -121.426}, {
+        "bin": 179,
+        "description": "Beach Volleyball Permanent Tri-bin",
+        "lat": 38.55996,
+        "lon": -121.428
+    }, {"bin": 180, "description": "Softball Field Permanent Tri-bin", "lat": 38.56061, "lon": -121.428}, {
+        "bin": 181,
+        "description": "Soccer Field Permanent Tri-bin",
+        "lat": 38.56126,
+        "lon": -121.428
+    }, {"bin": 182, "description": "Soccer Field Permanent Tri-bin", "lat": 38.56168, "lon": -121.428}, {
+        "bin": 183,
+        "description": "Practice Field Permanent Tri-bin",
+        "lat": 38.55747,
+        "lon": -121.425
+    }, {"bin": 184, "description": "Stadium Permanent Tri-bin", "lat": 38.55594, "lon": -121.423}, {
+        "bin": 185,
+        "description": "Stadium Permanent Tri-bin",
+        "lat": 38.55669,
+        "lon": -121.423
+    }, {"bin": 186, "description": "Stadium Permanent Tri-bin", "lat": 38.55632, "lon": -121.423}, {
+        "bin": 187,
+        "description": "Stadium Permanent Tri-bin",
+        "lat": 38.55656,
+        "lon": -121.422
+    }, {"bin": 188, "description": "Stadium Permanent Tri-bin", "lat": 38.55641, "lon": -121.423}, {
+        "bin": 189,
+        "description": "Stadium Permanent Tri-bin",
+        "lat": 38.55615,
+        "lon": -121.424
+    }, {"bin": 190, "description": "Stadium Permanent Tri-bin", "lat": 38.55565, "lon": -121.424}, {
+        "bin": 191,
+        "description": "Stadium Permanent Tri-bin",
+        "lat": 38.55498,
+        "lon": -121.424
+    }, {"bin": 192, "description": "Stadium Permanent Tri-bin", "lat": 38.55527, "lon": -121.422}, {
+        "bin": 193,
+        "description": "Stadium Permanent Tri-bin",
+        "lat": 38.55578,
+        "lon": -121.422
+    }, {"bin": 194, "description": "Lot 2 Permanent Tri-bin", "lat": 38.5637, "lon": -121.423}, {
+        "bin": 195,
+        "description": "Lot 2 Permanent Tri-bin",
+        "lat": 38.56442,
+        "lon": -121.423
+    }, {"bin": 196, "description": "Bookstore Tri-bin", "lat": 38.56008, "lon": -121.421}, {
+        "bin": 197,
+        "description": "Stadium Tri-Bin",
+        "lat": 38.55544,
+        "lon": -121.424
+    }, {"bin": 198, "description": "Stadium Tri-Bin", "lat": 38.55565, "lon": -121.424}, {
+        "bin": 199,
+        "description": "Stadium Tri-Bin",
+        "lat": 38.55503,
+        "lon": -121.424
+    }, {"bin": 200, "description": "No location description provided", "lat": 38.55632, "lon": -121.423}, {
+        "bin": 201,
+        "description": "No location description provided",
+        "lat": 38.55546,
+        "lon": -121.422
+    }, {"bin": 202, "description": "No location description provided", "lat": 38.56034, "lon": -121.428}, {
+        "bin": 203,
+        "description": "No location description provided",
+        "lat": 38.56109,
+        "lon": -121.429
+    }, {"bin": 204, "description": "No location description provided", "lat": 38.55664, "lon": -121.421}];
 
-];
+// ===============================
+// DEMO SENSOR DATA
+// ===============================
+function randomPercent() { return Math.floor(Math.random() * 101); }
+function randomInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
 
-
-// ========================================
-// FAKE SENSOR DATA
-// ========================================
-
-bins.forEach(function (bin) {
-
+bins.forEach(bin => {
     bin.waste = {
-
-        landfill:
-            randomPercent(),
-
-        recycling:
-            randomPercent(),
-
-        compost:
-            randomPercent()
-
+        landfill: randomPercent(),
+        recycling: randomPercent(),
+        compost: randomPercent()
     };
+    // Five-year batteries should normally remain healthy. Demo data keeps nearly
+    // every sensor well above the low-battery threshold; two active bins are
+    // assigned low values below after initialization so maintenance can be shown.
+    bin.battery = randomInt(72, 100);
+    bin.active = Math.random() > 0.035;
+    bin.fillRate = randomInt(10, 55) / 10; // simulated % increase per hour
 
+    // Each sensor has its own normal reporting interval. Lower-use locations can
+    // report less often, while higher-use locations can report more frequently.
+    const readingIntervals = [15, 30, 60, 120, 240];
+    bin.averageReadingIntervalMinutes = readingIntervals[randomInt(0, readingIntervals.length - 1)];
 
-    bin.battery =
-        randomPercent();
+    // Most demo sensors are still inside their normal reporting window.
+    bin.lastReading = new Date(
+        Date.now() - randomInt(0, Math.max(1, Math.floor(bin.averageReadingIntervalMinutes * 0.85))) * 60000
+    );
 
-
-    bin.lastReading =
-        new Date();
+    // Facilities currently averages about one collection per day per bin.
+    bin.weeklyPickups = 7;
 });
 
+// Keep the demo realistic: only two active sensors begin with a low battery.
+// The real backend will report whatever the hardware actually returns.
+const activeDemoBins = bins.filter(bin => bin.active);
+const demoLowBatteryBins = activeDemoBins.slice(0, 2);
+const demoLowBatteryLevels = [18, 12];
+demoLowBatteryBins.forEach((bin, index) => {
+    bin.battery = demoLowBatteryLevels[index];
+});
 
-function randomPercent() {
-
-    return Math.floor(
-
-        Math.random() *
-        101
-
+// Only two active sensors begin the demo having missed their expected reporting
+// window. Real backend data will not be capped.
+const activeDemoMisses = activeDemoBins.slice(2, 4);
+activeDemoMisses.forEach(bin => {
+    bin.lastReading = new Date(
+        Date.now() - Math.ceil(bin.averageReadingIntervalMinutes * 1.35) * 60000
     );
-}
-
-
-// ========================================
-// MAP STATE
-// ========================================
-
-let map;
-
-let mapInitialized =
-    false;
-
-let activePopup =
-    null;
-
-let activePopupBin =
-    null;
-
-
-/*
-    waste   = trash fullness colors
-    battery = battery percentage colors
-*/
-
-let mapMode =
-    "waste";
-
-
-const filterSelections = {
-
-    waste: {
-
-        full:
-            true,
-
-        medium:
-            true,
-
-        low:
-            true
-
-    },
-
-
-    battery: {
-
-        full:
-            true,
-
-        medium:
-            true,
-
-        low:
-            true
-
-    }
-
-};
-
-
-// ========================================
-// FILTER DROPDOWN
-// ========================================
-
-function toggleFilterMenu() {
-
-    const menu =
-        document
-            .getElementById(
-                "filterMenu"
-            );
-
-
-    if (!menu) {
-        return;
-    }
-
-
-    menu
-        .classList
-        .toggle(
-            "hidden"
-        );
-}
-
-
-// ========================================
-// BATTERY MODE
-// ========================================
-
-function toggleBatteryMode() {
-
-    const batteryCheckbox =
-        document
-            .getElementById(
-                "batteryMode"
-            );
-
-
-    const wasteOptions =
-        document
-            .getElementById(
-                "wasteFilterOptions"
-            );
-
-
-    const batteryOptions =
-        document
-            .getElementById(
-                "batteryFilterOptions"
-            );
-
-
-    const batteryArrow =
-        document
-            .getElementById(
-                "batteryArrow"
-            );
-
-
-    if (!batteryCheckbox) {
-        return;
-    }
-
-
-    // ========================================
-    // BATTERY ON
-    // ========================================
-
-    if (batteryCheckbox.checked) {
-
-        mapMode =
-            "battery";
-
-
-        if (wasteOptions) {
-
-            wasteOptions
-                .classList
-                .add(
-                    "hidden"
-                );
-
-        }
-
-
-        if (batteryOptions) {
-
-            batteryOptions
-                .classList
-                .remove(
-                    "hidden"
-                );
-
-        }
-
-
-        if (batteryArrow) {
-
-            batteryArrow
-                .textContent =
-                "▼";
-
-        }
-
-    }
-
-
-        // ========================================
-        // BATTERY OFF
-    // ========================================
-
-    else {
-
-        mapMode =
-            "waste";
-
-
-        if (batteryOptions) {
-
-            batteryOptions
-                .classList
-                .add(
-                    "hidden"
-                );
-
-        }
-
-
-        if (wasteOptions) {
-
-            wasteOptions
-                .classList
-                .remove(
-                    "hidden"
-                );
-
-        }
-
-
-        if (batteryArrow) {
-
-            batteryArrow
-                .textContent =
-                "▶";
-
-        }
-
-    }
-
-
-    refreshMap();
-}
-
-
-// ========================================
-// UPDATE WASTE OR BATTERY FILTER
-// ========================================
-
-function updateFilter(
-    type,
-    level,
-    checked
-) {
-
-    if (!filterSelections[type]) {
-        return;
-    }
-
-
-    if (
-        filterSelections[type][level]
-        === undefined
-    ) {
-        return;
-    }
-
-
-    filterSelections
-        [type]
-        [level] =
-        checked;
-
-
-    refreshMap();
-}
-
-
-// ========================================
-// WASTE STATUS
-// ========================================
-
+});
+
+// ===============================
+// STATUS + DATA HELPERS
+// ===============================
+function activeBins() { return bins.filter(bin => bin.active); }
+function getHighestFill(bin) { return Math.max(bin.waste.landfill, bin.waste.recycling, bin.waste.compost); }
 function getWasteStatus(bin) {
-
-    const highestReading =
-        Math.max(
-
-            bin.waste.landfill,
-
-            bin.waste.recycling,
-
-            bin.waste.compost
-
-        );
-
-
-    if (highestReading >= 80) {
-
-        return "full";
-
-    }
-
-
-    if (highestReading >= 50) {
-
-        return "medium";
-
-    }
-
-
-    return "low";
+    const fill = getHighestFill(bin);
+    if (fill >= 90) return "overflow";
+    if (fill >= 70) return "nearly";
+    if (fill >= 25) return "partial";
+    return "empty";
+}
+function statusLabel(status) {
+    return ({ overflow: "Overflowing", nearly: "Nearly Full", partial: "Partially Full", empty: "Empty", inactive: "Inactive" })[status] || status;
+}
+function statusColor(status) {
+    return ({ overflow: "#fb7185", nearly: "#fbbf24", partial: "#38bdf8", empty: "#4ade80" })[status] || "#94a3b8";
+}
+function isLowBattery(bin) { return bin.battery <= 20; }
+function minutesSinceReading(bin) { return Math.max(0, Math.round((Date.now() - bin.lastReading.getTime()) / 60000)); }
+function hasMissedReading(bin) {
+    return bin.active && minutesSinceReading(bin) > bin.averageReadingIntervalMinutes;
+}
+function calculateAverage(type, list = activeBins()) {
+    if (!list.length) return 0;
+    return Math.round(list.reduce((sum, bin) => sum + bin.waste[type], 0) / list.length);
+}
+function predictedHoursUntilFull(bin) {
+    const fill = getHighestFill(bin);
+    if (fill >= 90) return 0;
+    return Math.max(0, (90 - fill) / Math.max(bin.fillRate, 0.5));
+}
+function predictionText(bin) {
+    const hours = predictedHoursUntilFull(bin);
+    if (hours <= 0) return "Full now";
+    if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} min`;
+    if (hours < 24) return `~${Math.round(hours)} hr`;
+    return `~${Math.round(hours / 24)} d`;
+}
+function formatReading(bin) {
+    const mins = minutesSinceReading(bin);
+    if (mins < 1) return "Just now";
+    if (mins < 60) return `${mins} min ago`;
+    return `${Math.round(mins / 60)} hr ago`;
+}
+function escapeHtml(value) {
+    return String(value).replace(/[&<>'"]/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"})[ch]);
 }
 
+// ===============================
+// OVERVIEW
+// ===============================
+function renderOverview() {
+    const active = activeBins();
+    const counts = { empty: 0, partial: 0, nearly: 0, overflow: 0 };
+    active.forEach(bin => counts[getWasteStatus(bin)]++);
 
-// ========================================
-// BATTERY STATUS
-// ========================================
+    document.getElementById("emptyCount").textContent = counts.empty;
+    document.getElementById("partialCount").textContent = counts.partial;
+    document.getElementById("nearlyCount").textContent = counts.nearly;
+    document.getElementById("overflowCount").textContent = counts.overflow;
+    document.getElementById("needsCollectionCount").textContent = counts.nearly + counts.overflow;
+    document.getElementById("lowBatteryCount").textContent = active.filter(isLowBattery).length;
+    document.getElementById("offlineCount").textContent = active.filter(hasMissedReading).length;
+    document.getElementById("activeBinCount").textContent = `${active.length} active bins`;
+    document.getElementById("lastUpdated").textContent = `Updated ${new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}`;
 
-function getBatteryStatus(bin) {
+    ["landfill", "recycling", "compost"].forEach(type => {
+        const average = calculateAverage(type, active);
+        document.getElementById(`${type}Average`).textContent = `${average}%`;
+        document.getElementById(`${type}Bar`).style.width = `${average}%`;
+    });
 
-    if (bin.battery >= 80) {
+    const predictions = [...active]
+        .filter(bin => !hasMissedReading(bin))
+        .sort((a,b) => predictedHoursUntilFull(a) - predictedHoursUntilFull(b))
+        .slice(0, 5);
+    document.getElementById("predictionList").innerHTML = predictions.length ? predictions.map(bin => `
+        <div class="compact-item">
+            <div><strong>Bin ${bin.bin}</strong><small>${escapeHtml(bin.description)}</small></div>
+            <div class="compact-item-right"><strong>${predictionText(bin)}</strong><small>${getHighestFill(bin)}% full</small></div>
+        </div>`).join("") : `<div class="compact-item"><span>No prediction data available.</span></div>`;
 
-        return "full";
-
-    }
-
-
-    if (bin.battery >= 50) {
-
-        return "medium";
-
-    }
-
-
-    return "low";
+    const priority = [...active]
+        .filter(bin => ["nearly", "overflow"].includes(getWasteStatus(bin)))
+        .sort((a,b) => getHighestFill(b) - getHighestFill(a))
+        .slice(0, 8);
+    document.getElementById("priorityBinsBody").innerHTML = priority.length ? priority.map(bin => `
+        <tr>
+            <td><strong>#${bin.bin}</strong></td>
+            <td>${escapeHtml(bin.description)}</td>
+            <td><span class="status-pill ${getWasteStatus(bin)}">${getHighestFill(bin)}% · ${statusLabel(getWasteStatus(bin))}</span></td>
+            <td>${bin.battery}%${isLowBattery(bin) ? " · Low" : ""}</td>
+            <td class="${hasMissedReading(bin) ? "sensor-offline" : "sensor-online"}">${hasMissedReading(bin) ? "Missed reading" : "On schedule"}</td>
+            <td>${predictionText(bin)}</td>
+        </tr>`).join("") : `<tr><td colspan="6">No bins currently require collection.</td></tr>`;
 }
 
-
-// ========================================
-// CURRENT MAP STATUS
-// ========================================
-
-function getCurrentStatus(bin) {
-
-    if (mapMode === "battery") {
-
-        return getBatteryStatus(
-            bin
-        );
-
-    }
-
-
-    return getWasteStatus(
-        bin
-    );
-}
-
-
-// ========================================
-// MARKER COLOR
-// ========================================
-
-function getMarkerColor(bin) {
-
-    const status =
-        getCurrentStatus(
-            bin
-        );
-
-
-    // ========================================
-    // BATTERY COLORS
-    // ========================================
-
-    if (mapMode === "battery") {
-
-
-        // FULL BATTERY
-
-        if (status === "full") {
-
-            return "#5B2C83";
-
-        }
-
-
-        // MEDIUM BATTERY
-
-        if (status === "medium") {
-
-            return "#9B59B6";
-
-        }
-
-
-        // LOW BATTERY
-
-        return "#D7BDE2";
-    }
-
-
-    // ========================================
-    // WASTE COLORS
-    // ========================================
-
-
-    // FULL BIN
-
-    if (status === "full") {
-
-        return "#E53935";
-
-    }
-
-
-    // MEDIUM BIN
-
-    if (status === "medium") {
-
-        return "#FFC107";
-
-    }
-
-
-    // LOW BIN
-
-    return "#4CAF50";
-}
-
-
-// ========================================
-// SENSOR ICON COLOR
-// ========================================
-
-function getStatusClass(percent) {
-
-    if (percent >= 80) {
-
-        return "status-red";
-
-    }
-
-
-    if (percent >= 50) {
-
-        return "status-yellow";
-
-    }
-
-
-    return "status-green";
-}
-
-
-// ========================================
-// BUILD GEOJSON
-// ========================================
+// ===============================
+// MAP
+// ===============================
+let map;
+let mapInitialized = false;
+let activePopup = null;
+const mapFilterState = { overflow: true, nearly: true, partial: true, empty: true };
+let lowBatteryOnly = false;
 
 function buildBinGeoJSON() {
-
-    return {
-
-        type:
-            "FeatureCollection",
-
-
-        features:
-
-            bins
-
-                .filter(
-                    function (bin) {
-
-
-                        const status =
-                            getCurrentStatus(
-                                bin
-                            );
-
-
-                        return (
-                            filterSelections
-                                [mapMode]
-                                [status]
-                        );
-
-                    }
-                )
-
-
-                .map(
-                    function (bin) {
-
-
-                        return {
-
-                            type:
-                                "Feature",
-
-
-                            geometry: {
-
-                                type:
-                                    "Point",
-
-                                coordinates: [
-
-                                    bin.lon,
-
-                                    bin.lat
-
-                                ]
-
-                            },
-
-
-                            properties: {
-
-                                bin:
-                                bin.bin,
-
-                                description:
-                                bin.description,
-
-                                status:
-                                    getCurrentStatus(
-                                        bin
-                                    ),
-
-                                markerColor:
-                                    getMarkerColor(
-                                        bin
-                                    )
-
-                            }
-
-                        };
-
-                    }
-                )
-
-    };
+    const features = activeBins()
+        // Low-battery mode intentionally overrides the fullness checkboxes so
+        // maintenance staff always see every sensor that needs a battery.
+        .filter(bin => lowBatteryOnly
+            ? isLowBattery(bin)
+            : mapFilterState[getWasteStatus(bin)])
+        .map(bin => ({
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [bin.lon, bin.lat] },
+            properties: {
+                bin: bin.bin,
+                status: getWasteStatus(bin),
+                color: statusColor(getWasteStatus(bin)),
+                strokeColor: isLowBattery(bin) ? "#2563eb" : "#0f172a",
+                strokeWidth: isLowBattery(bin) ? 4 : 2
+            }
+        }));
+    return { type: "FeatureCollection", features };
 }
-
-
-// ========================================
-// CREATE MAP
-// ========================================
 
 function initializeMap() {
-
-    map =
-        new maplibregl.Map({
-
-            container:
-                "map",
-
-            style:
-                "https://tiles.openfreemap.org/styles/liberty",
-
-            center: [
-
-                -121.4250,
-
-                38.5613
-
-            ],
-
-            zoom:
-                16,
-
-            maxZoom:
-                20
-
-        });
-
-
-    // ========================================
-    // ZOOM / ROTATION CONTROLS
-    // ========================================
-
-    map.addControl(
-
-        new maplibregl
-            .NavigationControl(),
-
-        "bottom-right"
-
-    );
-
-
-    // ========================================
-    // FULLSCREEN
-    // ========================================
-
-    map.addControl(
-
-        new maplibregl
-            .FullscreenControl(),
-
-        "bottom-right"
-
-    );
-
-
-    // ========================================
-    // USER GPS
-    // ========================================
-
-    map.addControl(
-
-        new maplibregl
-            .GeolocateControl({
-
-                positionOptions: {
-
-                    enableHighAccuracy:
-                        true
-
-                },
-
-                trackUserLocation:
-                    true,
-
-                showUserHeading:
-                    true
-
-            }),
-
-        "bottom-right"
-
-    );
-
-
-    // ========================================
-    // MAP FINISHED LOADING
-    // ========================================
-
-    map.on(
-
-        "load",
-
-        function () {
-
-
-            // ========================================
-            // GEOJSON SOURCE
-            // ========================================
-
-            map.addSource(
-
-                "bins",
-
-                {
-
-                    type:
-                        "geojson",
-
-                    data:
-                        buildBinGeoJSON()
-
-                }
-
-            );
-
-
-            // ========================================
-            // BIN MARKER LAYER
-            // ========================================
-
-            map.addLayer({
-
-                id:
-                    "bin-points",
-
-                type:
-                    "circle",
-
-                source:
-                    "bins",
-
-                paint: {
-
-
-                    // Marker gets bigger when zoomed in
-
-                    "circle-radius": [
-
-                        "interpolate",
-
-                        ["linear"],
-
-                        ["zoom"],
-
-                        14,
-                        5,
-
-                        17,
-                        8,
-
-                        20,
-                        11
-
-                    ],
-
-
-                    // Each bin carries its own color
-
-                    "circle-color": [
-
-                        "get",
-
-                        "markerColor"
-
-                    ],
-
-
-                    "circle-stroke-width":
-                        2,
-
-
-                    "circle-stroke-color":
-                        "#222222"
-
-                }
-
-            });
-
-
-            // ========================================
-            // CLICK BIN
-            // ========================================
-
-            map.on(
-
-                "click",
-
-                "bin-points",
-
-                function (event) {
-
-
-                    if (
-                        !event.features
-                        ||
-                        event.features.length
-                        === 0
-                    ) {
-
-                        return;
-
-                    }
-
-
-                    const feature =
-                        event.features[0];
-
-
-                    const binNumber =
-                        Number(
-
-                            feature
-                                .properties
-                                .bin
-
-                        );
-
-
-                    const bin =
-                        bins.find(
-                            function (item) {
-
-                                return (
-                                    item.bin
-                                    ===
-                                    binNumber
-                                );
-
-                            }
-                        );
-
-
-                    if (!bin) {
-
-                        return;
-
-                    }
-
-
-                    if (activePopup) {
-
-                        activePopup
-                            .remove();
-
-                    }
-
-
-                    activePopupBin =
-                        bin.bin;
-
-
-                    activePopup =
-                        new maplibregl.Popup({
-
-                            offset:
-                                12,
-
-                            maxWidth:
-                                "320px"
-
-                        })
-
-                            .setLngLat(
-
-                                feature
-                                    .geometry
-                                    .coordinates
-
-                            )
-
-                            .setHTML(
-
-                                createPopup(
-                                    bin
-                                )
-
-                            )
-
-                            .addTo(
-                                map
-                            );
-
-                }
-
-            );
-
-
-            // ========================================
-            // POINTER CURSOR
-            // ========================================
-
-            map.on(
-
-                "mouseenter",
-
-                "bin-points",
-
-                function () {
-
-                    map
-                        .getCanvas()
-                        .style
-                        .cursor =
-                        "pointer";
-
-                }
-
-            );
-
-
-            map.on(
-
-                "mouseleave",
-
-                "bin-points",
-
-                function () {
-
-                    map
-                        .getCanvas()
-                        .style
-                        .cursor =
-                        "";
-
-                }
-
-            );
-
-
-            // ========================================
-            // FIT ALL CAMPUS BINS
-            // ========================================
-
-            const bounds =
-                new maplibregl
-                    .LngLatBounds();
-
-
-            bins.forEach(
-                function (bin) {
-
-                    bounds.extend([
-
-                        bin.lon,
-
-                        bin.lat
-
-                    ]);
-
-                }
-            );
-
-
-            if (!bounds.isEmpty()) {
-
-                map.fitBounds(
-
-                    bounds,
-
-                    {
-
-                        padding:
-                            60,
-
-                        maxZoom:
-                            17,
-
-                        duration:
-                            0
-
-                    }
-
-                );
-
+    map = new maplibregl.Map({
+        container: "map",
+        style: "https://tiles.openfreemap.org/styles/liberty",
+        center: [-121.4250, 38.5613],
+        zoom: 16,
+        maxZoom: 20
+    });
+    map.addControl(new maplibregl.NavigationControl(), "bottom-right");
+    map.addControl(new maplibregl.FullscreenControl(), "bottom-right");
+    map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true }), "bottom-right");
+
+    map.on("load", () => {
+        map.addSource("bins", { type: "geojson", data: buildBinGeoJSON() });
+        map.addLayer({
+            id: "bin-points", type: "circle", source: "bins",
+            paint: {
+                "circle-radius": ["interpolate", ["linear"], ["zoom"], 14, 5, 17, 8, 20, 11],
+                "circle-color": ["get", "color"],
+                "circle-stroke-width": ["get", "strokeWidth"],
+                "circle-stroke-color": ["get", "strokeColor"],
+                "circle-opacity": 0.95
             }
-
-        }
-
-    );
-
-
-    mapInitialized =
-        true;
+        });
+        map.on("mouseenter", "bin-points", () => map.getCanvas().style.cursor = "pointer");
+        map.on("mouseleave", "bin-points", () => map.getCanvas().style.cursor = "");
+        map.on("click", "bin-points", event => {
+            const feature = event.features?.[0];
+            if (!feature) return;
+            const bin = bins.find(item => item.bin === Number(feature.properties.bin));
+            if (!bin) return;
+            if (activePopup) activePopup.remove();
+            activePopup = new maplibregl.Popup({ offset: 12, maxWidth: "330px" })
+                .setLngLat(feature.geometry.coordinates)
+                .setHTML(createPopup(bin))
+                .addTo(map);
+        });
+        const bounds = new maplibregl.LngLatBounds();
+        activeBins().forEach(bin => bounds.extend([bin.lon, bin.lat]));
+        if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 60, maxZoom: 17, duration: 0 });
+    });
+    mapInitialized = true;
 }
 
+function toggleFilterMenu() { document.getElementById("filterMenu").classList.toggle("collapsed"); }
+function updateStatusFilter(status, checked) { mapFilterState[status] = checked; refreshMapData(); }
+function toggleLowBatteryOnly() {
+    lowBatteryOnly = document.getElementById("lowBatteryOnly").checked;
 
-// ========================================
-// REFRESH MAP
-// ========================================
+    // Preserve the user's fullness selections, but visually disable them while
+    // low-battery-only mode is active because battery mode overrides them.
+    document.querySelectorAll(".fullness-filter input").forEach(input => {
+        input.disabled = lowBatteryOnly;
+    });
+    document.querySelectorAll(".fullness-filter").forEach(label => {
+        label.classList.toggle("filter-disabled", lowBatteryOnly);
+    });
 
-function refreshMap() {
-
-    if (!map) {
-        return;
-    }
-
-
-    const source =
-        map
-            .getSource(
-                "bins"
-            );
-
-
-    if (!source) {
-        return;
-    }
-
-
-    source
-        .setData(
-
-            buildBinGeoJSON()
-
-        );
+    refreshMapData();
 }
-
-
-// ========================================
-// CREATE POPUP
-// ========================================
-
+function refreshMapData() {
+    if (!map) return;
+    const source = map.getSource("bins");
+    if (source) source.setData(buildBinGeoJSON());
+}
+function getStatusClass(percent) {
+    if (percent >= 90) return "status-red";
+    if (percent >= 70) return "status-yellow";
+    if (percent >= 25) return "status-blue";
+    return "status-green";
+}
 function createPopup(bin) {
-
-    return `
-
-        <div>
-
-            <div class="popup-title">
-
-                Bin ${bin.bin}
-
-            </div>
-
-
-            <div class="popup-location">
-
-                ${bin.description}
-
-            </div>
-
-
-            <div class="last-reading">
-
-                Last Reading:
-                ${bin.lastReading.toLocaleString()}
-
-            </div>
-
-
-            <!-- LANDFILL -->
-
-            <div class="waste-row">
-
-                <div
-                    class="waste-icon ${getStatusClass(
-        bin.waste.landfill
-    )}"
-                >
-
-                    🗑️
-
-                </div>
-
-
-                <div>
-
-                    Landfill
-
-                </div>
-
-
-                <div>
-
-                    <strong>
-
-                        ${bin.waste.landfill}%
-
-                    </strong>
-
-                </div>
-
-            </div>
-
-
-            <!-- RECYCLING -->
-
-            <div class="waste-row">
-
-                <div
-                    class="waste-icon ${getStatusClass(
-        bin.waste.recycling
-    )}"
-                >
-
-                    ♻️
-
-                </div>
-
-
-                <div>
-
-                    Recycling
-
-                </div>
-
-
-                <div>
-
-                    <strong>
-
-                        ${bin.waste.recycling}%
-
-                    </strong>
-
-                </div>
-
-            </div>
-
-
-            <!-- COMPOST -->
-
-            <div class="waste-row">
-
-                <div
-                    class="waste-icon ${getStatusClass(
-        bin.waste.compost
-    )}"
-                >
-
-                    🌱
-
-                </div>
-
-
-                <div>
-
-                    Compost
-
-                </div>
-
-
-                <div>
-
-                    <strong>
-
-                        ${bin.waste.compost}%
-
-                    </strong>
-
-                </div>
-
-            </div>
-
-
-            <!-- BATTERY -->
-
-            <div class="waste-row">
-
-                <div
-                    class="waste-icon battery-icon"
-                >
-
-                    🔋
-
-                </div>
-
-
-                <div>
-
-                    Battery
-
-                </div>
-
-
-                <div>
-
-                    <strong>
-
-                        ${bin.battery}%
-
-                    </strong>
-
-                </div>
-
-            </div>
-
-
-            <button
-                class="update-button"
-                onclick="updateBin(${bin.bin})"
-            >
-
-                Update Sensor Data
-
-            </button>
-
-        </div>
-
+    return `<div class="bin-popup">
+        <div class="popup-title">Bin ${bin.bin}</div>
+        <div class="popup-location">${escapeHtml(bin.description)}</div>
+        <div class="last-reading">Last reading: ${formatReading(bin)} ${hasMissedReading(bin) ? "· Missed expected reading" : ""}</div>
+        <div class="waste-row"><div class="waste-icon ${getStatusClass(bin.waste.landfill)}">🗑️</div><div>Landfill</div><strong>${bin.waste.landfill}%</strong></div>
+        <div class="waste-row"><div class="waste-icon ${getStatusClass(bin.waste.recycling)}">♻️</div><div>Recycling</div><strong>${bin.waste.recycling}%</strong></div>
+        <div class="waste-row"><div class="waste-icon ${getStatusClass(bin.waste.compost)}">🌱</div><div>Compost</div><strong>${bin.waste.compost}%</strong></div>
+        <div class="waste-row"><div class="waste-icon status-blue">🔋</div><div>Battery</div><strong>${bin.battery}%</strong></div>
+        <div class="waste-row"><div>⏱</div><div>Predicted full</div><strong>${predictionText(bin)}</strong></div>
+        <button class="update-button" onclick="simulateCollection(${bin.bin})">Simulate Collection</button>
+    </div>`;
+}
+function simulateCollection(binNumber) {
+    const bin = bins.find(item => item.bin === binNumber);
+    if (!bin) return;
+    bin.waste = { landfill: 0, recycling: 0, compost: 0 };
+    bin.lastReading = new Date();
+    refreshMapData();
+    renderAll();
+    if (activePopup) activePopup.setHTML(createPopup(bin));
+    showToast(`Bin ${bin.bin} marked collected in demo data.`);
+}
+function updateBin(binNumber) { simulateCollection(binNumber); }
+
+// ===============================
+// BIN MANAGEMENT
+// ===============================
+function setBinStatusFilter(value) {
+    const select = document.getElementById("binStatusFilter");
+    if (select) { select.value = value; renderBinsPage(); }
+}
+function renderBinsPage() {
+    const search = (document.getElementById("binSearch")?.value || "").trim().toLowerCase();
+    const filter = document.getElementById("binStatusFilter")?.value || "all";
+    let list = bins.filter(bin => bin.bin.toString().includes(search) || bin.description.toLowerCase().includes(search));
+    list = list.filter(bin => {
+        if (filter === "all") return true;
+        if (filter === "inactive") return !bin.active;
+        if (!bin.active) return false;
+        if (filter === "service") return ["nearly", "overflow"].includes(getWasteStatus(bin));
+        return getWasteStatus(bin) === filter;
+    });
+    document.getElementById("binResultsCount").textContent = `${list.length} bin${list.length === 1 ? "" : "s"}`;
+    document.getElementById("binsTableBody").innerHTML = list.map(bin => {
+        const status = bin.active ? getWasteStatus(bin) : "inactive";
+        return `<tr>
+            <td><strong>#${bin.bin}</strong></td><td>${escapeHtml(bin.description)}</td>
+            <td><span class="status-pill ${status}">${statusLabel(status)}</span></td>
+            <td>${bin.battery}%${isLowBattery(bin) ? " · Low" : ""}</td>
+            <td>${formatReading(bin)}</td><td>${bin.active ? "Active" : "Inactive"}</td>
+            <td>
+                <button class="action-button" onclick="openEditBin(${bin.bin})">Edit</button>
+                <button class="action-button" onclick="openEditBin(${bin.bin}, true)">Relocate</button>
+                <button class="action-button ${bin.active ? "danger" : ""}" onclick="toggleBinActive(${bin.bin})">${bin.active ? "Deactivate" : "Activate"}</button>
+            </td></tr>`;
+    }).join("") || `<tr><td colspan="7">No bins match these filters.</td></tr>`;
+}
+function openAddBin() {
+    document.getElementById("binModalTitle").textContent = "Add Bin";
+    document.getElementById("binForm").reset();
+    document.getElementById("editingBinOriginal").value = "";
+    document.getElementById("sensorMaintenanceSection").classList.add("hidden");
+    document.getElementById("sensorTestResult").classList.add("hidden");
+    document.getElementById("binModal").classList.remove("hidden");
+}
+function openEditBin(binNumber, relocateOnly = false) {
+    const bin = bins.find(item => item.bin === binNumber);
+    if (!bin) return;
+    document.getElementById("binModalTitle").textContent = relocateOnly ? `Relocate Bin ${bin.bin}` : `Edit Bin ${bin.bin}`;
+    document.getElementById("editingBinOriginal").value = bin.bin;
+    document.getElementById("binNumberInput").value = bin.bin;
+    document.getElementById("binLocationInput").value = bin.description;
+    document.getElementById("binLatInput").value = bin.lat;
+    document.getElementById("binLonInput").value = bin.lon;
+
+    const maintenance = document.getElementById("sensorMaintenanceSection");
+    maintenance.classList.toggle("hidden", relocateOnly);
+    document.getElementById("sensorTestResult").classList.add("hidden");
+    if (!relocateOnly) updateEditSensorMaintenance(bin);
+
+    document.getElementById("binModal").classList.remove("hidden");
+}
+function closeBinModal() { document.getElementById("binModal").classList.add("hidden"); }
+function closeModalFromBackdrop(event) { if (event.target.id === "binModal") closeBinModal(); }
+
+function getEditingBin() {
+    const original = Number(document.getElementById("editingBinOriginal").value);
+    return bins.find(item => item.bin === original);
+}
+
+function updateEditSensorMaintenance(bin) {
+    if (!bin) return;
+    const batteryLevel = document.getElementById("editBatteryLevel");
+    const lastReading = document.getElementById("editLastReading");
+    const health = document.getElementById("editSensorHealth");
+
+    batteryLevel.textContent = `${bin.battery}%${isLowBattery(bin) ? " · Low" : ""}`;
+    lastReading.textContent = formatReading(bin);
+    health.textContent = hasMissedReading(bin) ? "Missed reading" : "On schedule";
+    health.className = `sensor-health-badge ${hasMissedReading(bin) ? "warning" : "ok"}`;
+}
+
+function replaceEditingBinBattery() {
+    const bin = getEditingBin();
+    if (!bin) return;
+
+    bin.battery = 100;
+    updateEditSensorMaintenance(bin);
+    refreshMapData();
+    renderAll();
+    renderBinsPage();
+    showToast(`Battery replaced for Bin ${bin.bin}. Battery level reset to 100%.`);
+}
+
+function testEditingBinSensor() {
+    const bin = getEditingBin();
+    if (!bin) return;
+
+    if (!bin.active) {
+        showToast(`Bin ${bin.bin} is inactive. Activate it before testing the sensor.`);
+        return;
+    }
+
+    // Demo-only sensor test: create a fresh reading close to the current values,
+    // then timestamp it as received now. The real version will request an actual
+    // reading from the backend/sensor and display that response here.
+    const jitterReading = value => Math.max(0, Math.min(100, value + randomInt(-4, 4)));
+    bin.waste = {
+        landfill: jitterReading(bin.waste.landfill),
+        recycling: jitterReading(bin.waste.recycling),
+        compost: jitterReading(bin.waste.compost)
+    };
+    bin.lastReading = new Date();
+
+    updateEditSensorMaintenance(bin);
+    refreshMapData();
+    renderAll();
+    renderBinsPage();
+
+    const result = document.getElementById("sensorTestResult");
+    result.innerHTML = `<strong>Test passed — fresh reading received.</strong><span>Landfill ${bin.waste.landfill}% · Recycling ${bin.waste.recycling}% · Compost ${bin.waste.compost}% · Just now</span>`;
+    result.classList.remove("hidden");
+    showToast(`Sensor test passed for Bin ${bin.bin}.`);
+}
+function saveBinForm(event) {
+    event.preventDefault();
+    const original = document.getElementById("editingBinOriginal").value;
+    const binNumber = Number(document.getElementById("binNumberInput").value);
+    const description = document.getElementById("binLocationInput").value.trim();
+    const lat = Number(document.getElementById("binLatInput").value);
+    const lon = Number(document.getElementById("binLonInput").value);
+    const conflict = bins.find(bin => bin.bin === binNumber && String(bin.bin) !== original);
+    if (conflict) { showToast(`Bin ${binNumber} already exists.`); return; }
+    if (original) {
+        const bin = bins.find(item => item.bin === Number(original));
+        if (!bin) return;
+        bin.bin = binNumber; bin.description = description; bin.lat = lat; bin.lon = lon;
+        showToast(`Bin ${binNumber} updated.`);
+    } else {
+        bins.push({ bin: binNumber, description, lat, lon, waste: {landfill:0,recycling:0,compost:0}, battery:100, lastReading:new Date(), active:true, fillRate:2.5, averageReadingIntervalMinutes:60, weeklyPickups:7 });
+        showToast(`Bin ${binNumber} added.`);
+    }
+    closeBinModal(); refreshMapData(); renderAll(); renderBinsPage();
+}
+function toggleBinActive(binNumber) {
+    const bin = bins.find(item => item.bin === binNumber);
+    if (!bin) return;
+    bin.active = !bin.active;
+    refreshMapData(); renderAll(); renderBinsPage();
+    showToast(`Bin ${bin.bin} ${bin.active ? "activated" : "deactivated"}.`);
+}
+
+// ===============================
+// ANALYTICS + EXPORT
+// ===============================
+let analyticsRange = "month";
+
+function clampPercent(value) {
+    return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function buildDemoWeekHistory() {
+    const active = activeBins();
+    const current = {
+        landfill: calculateAverage("landfill", active),
+        recycling: calculateAverage("recycling", active),
+        compost: calculateAverage("compost", active)
+    };
+
+    const offsets = [-18, -13, -9, -4, -12, -6, 0];
+    return offsets.map((offset, index) => ({
+        day: 21 + index,
+        landfill: clampPercent(current.landfill + offset),
+        recycling: clampPercent(current.recycling + offset - 2),
+        compost: clampPercent(current.compost + offset + 2)
+    }));
+}
+
+function setAnalyticsRange(range) {
+    analyticsRange = range === "year" ? "year" : "month";
+    renderFillHistoryChart();
+}
+
+function renderFillHistoryChart() {
+    const chart = document.getElementById("fillHistoryChart");
+    if (!chart) return;
+
+    const monthButton = document.getElementById("monthRangeButton");
+    const yearButton = document.getElementById("yearRangeButton");
+    const rangeLabel = document.getElementById("historyRangeLabel");
+    const availabilityNote = document.getElementById("historyAvailabilityNote");
+
+    monthButton?.classList.toggle("active", analyticsRange === "month");
+    yearButton?.classList.toggle("active", analyticsRange === "year");
+
+    const week = buildDemoWeekHistory();
+    let labels = [];
+    let rows = [];
+    let activeIndexes = [];
+
+    if (analyticsRange === "month") {
+        labels = Array.from({length: 30}, (_, index) => String(index + 1));
+        const byDay = new Map(week.map(row => [row.day, row]));
+        rows = labels.map((_, index) => byDay.get(index + 1) || null);
+        activeIndexes = week.map(row => row.day - 1);
+        if (rangeLabel) rangeLabel.textContent = "September 2026";
+        if (availabilityNote) availabilityNote.textContent = "Readings are available for Sep 21–27 only. Earlier dates have no stored history; future dates are not plotted.";
+    } else {
+        labels = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+        const september = {
+            landfill: Math.round(week.reduce((sum,row) => sum + row.landfill, 0) / week.length),
+            recycling: Math.round(week.reduce((sum,row) => sum + row.recycling, 0) / week.length),
+            compost: Math.round(week.reduce((sum,row) => sum + row.compost, 0) / week.length)
+        };
+        rows = labels.map((_, index) => index === 8 ? september : null);
+        activeIndexes = [8];
+        if (rangeLabel) rangeLabel.textContent = "2026";
+        if (availabilityNote) availabilityNote.textContent = "September is the first month with readings. January–August have no stored history, and future months are not plotted.";
+    }
+
+    const width = 1000;
+    const height = 350;
+    const margin = {left: 58, right: 22, top: 24, bottom: 54};
+    const plotWidth = width - margin.left - margin.right;
+    const plotHeight = height - margin.top - margin.bottom;
+    const x = index => labels.length === 1 ? margin.left + plotWidth / 2 : margin.left + (index / (labels.length - 1)) * plotWidth;
+    const y = value => margin.top + ((100 - value) / 100) * plotHeight;
+    const step = labels.length > 1 ? plotWidth / (labels.length - 1) : plotWidth;
+
+    const gridValues = [0,25,50,75,100];
+    const grid = gridValues.map(value => `
+        <line x1="${margin.left}" y1="${y(value)}" x2="${width-margin.right}" y2="${y(value)}" class="chart-grid-line" />
+        <text x="${margin.left-12}" y="${y(value)+4}" text-anchor="end" class="chart-y-label">${value}%</text>
+    `).join("");
+
+    const noDataRects = rows.map((row,index) => {
+        if (row) return "";
+        const rectX = Math.max(margin.left, x(index) - step/2);
+        const rectRight = Math.min(width-margin.right, x(index) + step/2);
+        return `<rect x="${rectX}" y="${margin.top}" width="${Math.max(0,rectRight-rectX)}" height="${plotHeight}" class="chart-no-data-slot" />`;
+    }).join("");
+
+    const labelIndexes = analyticsRange === "month"
+        ? new Set([0,4,9,14,19,20,21,22,23,24,25,26,29])
+        : new Set(labels.map((_,i) => i));
+
+    const xLabels = labels.map((label,index) => {
+        if (!labelIndexes.has(index)) return "";
+        const available = activeIndexes.includes(index);
+        return `<text x="${x(index)}" y="${height-20}" text-anchor="middle" class="chart-x-label ${available ? "has-data" : "no-data"}">${label}</text>`;
+    }).join("");
+
+    const series = [
+        {key:"landfill", label:"Landfill", className:"line-landfill"},
+        {key:"recycling", label:"Recycling", className:"line-recycling"},
+        {key:"compost", label:"Compost", className:"line-compost"}
+    ];
+
+    const seriesSvg = series.map(seriesItem => {
+        const points = rows.map((row,index) => row ? {index, value:row[seriesItem.key]} : null).filter(Boolean);
+        const polyline = points.length > 1
+            ? `<polyline points="${points.map(point => `${x(point.index)},${y(point.value)}`).join(" ")}" class="chart-series ${seriesItem.className}" />`
+            : "";
+        const dots = points.map(point => `
+            <g>
+                <circle cx="${x(point.index)}" cy="${y(point.value)}" r="4.5" class="chart-point ${seriesItem.className}" />
+                <title>${seriesItem.label}: ${point.value}% · ${analyticsRange === "month" ? `Sep ${point.index+1}` : labels[point.index] + " 2026"}</title>
+            </g>
+        `).join("");
+        return polyline + dots;
+    }).join("");
+
+    chart.innerHTML = `
+        <svg viewBox="0 0 ${width} ${height}" class="history-svg" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+            ${noDataRects}
+            ${grid}
+            ${seriesSvg}
+            ${xLabels}
+            <text x="18" y="${margin.top + plotHeight/2}" transform="rotate(-90 18 ${margin.top + plotHeight/2})" text-anchor="middle" class="chart-axis-title">Average fill</text>
+        </svg>
     `;
 }
 
+function renderAnalytics() {
+    const active = activeBins();
+    const averageWeeklyPickups = active.length
+        ? Math.round(active.reduce((sum, bin) => sum + bin.weeklyPickups, 0) / active.length)
+        : 0;
+    document.getElementById("collectionFrequency").textContent = averageWeeklyPickups;
 
-// ========================================
-// UPDATE FAKE SENSOR DATA
-// ========================================
+    const statuses = ["empty", "partial", "nearly", "overflow"];
+    const total = Math.max(active.length, 1);
+    document.getElementById("distributionBars").innerHTML = statuses.map(status => {
+        const count = active.filter(bin => getWasteStatus(bin) === status).length;
+        const pct = Math.round(count / total * 100);
+        return `<div class="distribution-row"><span>${statusLabel(status)}</span><div class="distribution-track"><i style="width:${pct}%;background:${statusColor(status)}"></i></div><strong>${pct}%</strong></div>`;
+    }).join("");
 
-function updateBin(binNumber) {
-
-    const bin =
-        bins.find(
-            function (item) {
-
-                return (
-                    item.bin
-                    ===
-                    binNumber
-                );
-
-            }
-        );
-
-
-    if (!bin) {
-
-        return;
-
-    }
-
-
-    // Simulate tri-bin being emptied
-
-    bin.waste.landfill =
-        0;
-
-    bin.waste.recycling =
-        0;
-
-    bin.waste.compost =
-        0;
-
-
-    // Battery is NOT reset
-
-    bin.lastReading =
-        new Date();
-
-
-    // Refresh map colors / filters
-
-    refreshMap();
-
-
-    // Refresh popup if currently open
-
-    if (
-        activePopup
-        &&
-        activePopupBin
-        ===
-        binNumber
-    ) {
-
-        activePopup
-            .setHTML(
-
-                createPopup(
-                    bin
-                )
-
-            );
-
-    }
-
-
-    // Refresh dashboard
-
-    renderDashboard();
+    renderFillHistoryChart();
 }
+function exportData() {
+    const header = ["bin","location","latitude","longitude","landfill_pct","recycling_pct","compost_pct","highest_fill_pct","status","battery_pct","last_reading","avg_reading_interval_min","active","missed_expected_reading"];
+    const rows = bins.map(bin => [bin.bin, bin.description, bin.lat, bin.lon, bin.waste.landfill, bin.waste.recycling, bin.waste.compost, getHighestFill(bin), getWasteStatus(bin), bin.battery, bin.lastReading.toISOString(), bin.averageReadingIntervalMinutes, bin.active, hasMissedReading(bin)]);
+    const csv = [header, ...rows].map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], {type: "text/csv;charset=utf-8;"});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url; link.download = `csus-bin-data-${new Date().toISOString().slice(0,10)}.csv`;
+    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+    showToast("CSV export created.");
+}
+
+// ===============================
+// ALERTS + NOTIFICATION SETTINGS
+// ===============================
+function renderAlerts() {
+    const active = activeBins();
+    const collection = active.filter(bin => ["nearly", "overflow"].includes(getWasteStatus(bin)));
+    const battery = active.filter(isLowBattery);
+    const offline = active.filter(hasMissedReading);
+    document.getElementById("alertOverflowCount").textContent = collection.length;
+    document.getElementById("alertBatteryCount").textContent = battery.length;
+    document.getElementById("alertOfflineCount").textContent = offline.length;
+
+    const alerts = [
+        ...offline.map(bin => ({priority:0, color:"#fb7185", title:`Bin ${bin.bin} missed expected reading`, detail:`Expected about every ${bin.averageReadingIntervalMinutes} min · last reading ${formatReading(bin)}`, time:formatReading(bin)})),
+        ...collection.map(bin => ({priority:1, color:statusColor(getWasteStatus(bin)), title:`Bin ${bin.bin} ${statusLabel(getWasteStatus(bin)).toLowerCase()}`, detail:`${getHighestFill(bin)}% highest compartment · ${escapeHtml(bin.description)}`, time:predictionText(bin)})),
+        ...battery.map(bin => ({priority:2, color:"#fbbf24", title:`Bin ${bin.bin} low battery`, detail:`Battery at ${bin.battery}% · ${escapeHtml(bin.description)}`, time:"Maintenance"}))
+    ].sort((a,b) => a.priority - b.priority).slice(0, 18);
+    document.getElementById("activeAlertsList").innerHTML = alerts.length ? alerts.map(alert => `<div class="alert-item"><i style="background:${alert.color}"></i><div><strong>${alert.title}</strong><small>${alert.detail}</small></div><time>${alert.time}</time></div>`).join("") : `<div class="compact-item"><span>No active alerts.</span></div>`;
+}
+function saveNotificationSettings() {
+    const email = document.getElementById("emailNotifications").checked;
+    const text = document.getElementById("textNotifications").checked;
+    const prediction = document.getElementById("predictionNotifications").checked;
+    localStorage.setItem("csusNotificationPreferences", JSON.stringify({email, text, prediction}));
+    showToast("Notification preferences saved locally. Backend delivery is not connected yet.");
+}
+function loadNotificationSettings() {
+    try {
+        const saved = JSON.parse(localStorage.getItem("csusNotificationPreferences"));
+        if (!saved) return;
+        document.getElementById("emailNotifications").checked = !!saved.email;
+        document.getElementById("textNotifications").checked = !!saved.text;
+        document.getElementById("predictionNotifications").checked = !!saved.prediction;
+    } catch (_) {}
+}
+
+// ===============================
+// UI UTILITIES + INITIAL RENDER
+// ===============================
+let toastTimer;
+function showToast(message) {
+    const toast = document.getElementById("toast");
+    toast.textContent = message;
+    toast.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.add("hidden"), 2600);
+}
+function renderAll() { renderOverview(); renderAnalytics(); renderAlerts(); }
+
+document.addEventListener("DOMContentLoaded", () => {
+    loadNotificationSettings();
+    renderAll();
+    renderBinsPage();
+});
