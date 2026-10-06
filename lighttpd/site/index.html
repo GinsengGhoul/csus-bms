@@ -256,8 +256,9 @@
                 <label class="setting-row"><span><strong>Email notifications</strong><small>Overflow, low battery, and missed-reading alerts</small></span><input id="emailNotifications" type="checkbox" checked></label>
                 <label class="setting-row"><span><strong>Text notifications</strong><small>High-priority collection and maintenance alerts</small></span><input id="textNotifications" type="checkbox"></label>
                 <label class="setting-row"><span><strong>Prediction alerts</strong><small>Notify when a bin is predicted to become full soon</small></span><input id="predictionNotifications" type="checkbox" checked></label>
+                <button class="primary-button full-button" onclick="enableBrowserNotifications()">Enable Browser Notifications</button>
                 <button class="primary-button full-button" onclick="saveNotificationSettings()">Save Preferences</button>
-                <p class="settings-note">UI only for now. Email/SMS delivery will require backend notification services.</p>
+                <p id="pushStatus" class="settings-note">Browser notifications are disabled until you enable them.</p>
             </article>
         </div>
     </section>

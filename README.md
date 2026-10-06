@@ -47,8 +47,52 @@ Install the following:
 5. To stop the website, run:
 
    ```bash
-   docker compose down
-   ```
+docker compose down
+```
+
+## Browser push notifications
+
+In order to utilize browser push notification,
+generate one VAPID key pair and add the values to `.env`:
+
+```env
+VAPID_PUBLIC_KEY=your_base64url_public_key
+VAPID_PRIVATE_KEY=your_base64url_private_key
+VAPID_SUBJECT=mailto:your-email@example.com
+```
+
+With Node.js installed the keys can be generated using:
+```
+npx web-push generate-vapid-keys
+```
+
+After enabling notifications in the browser, the temporary backend test route
+can send a push to the browser:
+
+```bash
+curl -X POST http://localhost/api/push/test
+```
+
+The response reports how many subscriptions were attempted and how many sends
+succeeded.
+
+## Email notifications
+
+Email notifications are being handled through Gmail. 
+For Gmail, enable 2-Step Verification on the alert sending email account,
+and create an App Password, then add these values to `.env`:
+
+```env
+MAIL_USERNAME=your-alert-email@gmail.com
+MAIL_PASSWORD=your-16-character-app-password
+MAIL_TO=your-recipient-email@example.com
+```
+
+The temporary email test route can be called with:
+
+```bash
+curl -X POST -d "" http://localhost/api/email/test
+```
 
 To test things in a live enviroment:
 ```bash

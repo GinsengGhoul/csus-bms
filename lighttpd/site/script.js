@@ -1197,6 +1197,66 @@ function exportData() {
 // ===============================
 // ALERTS + NOTIFICATION SETTINGS
 // ===============================
+let pushPublicKey = null;
+
+function urlBase64ToUint8Array(base64String) {
+    const padding = "=".repeat((4 - base64String.length % 4) % 4);
+    const base64 = (base64String + padding)
+        .replace(/-/g, "+")
+        .replace(/_/g, "/");
+    return Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+}
+
+async function enableBrowserNotifications() {
+    const status = document.getElementById("pushStatus");
+
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+        status.textContent = "This browser does not support push notifications.";
+        return;
+    }
+
+    if (!window.isSecureContext) {
+        status.textContent = "Push notifications require HTTPS (localhost is allowed for development).";
+        return;
+    }
+
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+        status.textContent = "Notification permission was not granted.";
+        return;
+    }
+
+    try {
+        const keyResponse = await fetch("/api/push/public-key");
+        if (!keyResponse.ok) throw new Error("VAPID public key is unavailable");
+        pushPublicKey = (await keyResponse.text()).trim();
+        if (!pushPublicKey) throw new Error("VAPID public key is not configured");
+
+        const registration = await navigator.serviceWorker.register("/sw.js");
+        let subscription = await registration.pushManager.getSubscription();
+
+        if (!subscription) {
+            subscription = await registration.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(pushPublicKey)
+            });
+        }
+
+        const saveResponse = await fetch("/api/push/subscribe", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(subscription)
+        });
+        if (!saveResponse.ok) throw new Error("Subscription could not be saved");
+
+        status.textContent = "Browser notifications are enabled on this device.";
+        showToast("Browser notifications enabled.");
+    } catch (error) {
+        console.error("Push notification setup failed", error);
+        status.textContent = "Could not enable browser notifications. Check the backend and HTTPS setup.";
+    }
+}
+
 function renderAlerts() {
     const active = activeBins();
     const collection = active.filter(bin => ["nearly", "overflow"].includes(getWasteStatus(bin)));
