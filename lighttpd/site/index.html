@@ -8,6 +8,33 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="loginScreen" class="login-screen">
+    <div class="login-backdrop"></div>
+    <form class="login-card" onsubmit="handleLogin(event)">
+        <div class="login-brand">
+            <span class="brand-mark"></span>
+            <div>
+                <p class="eyebrow">Sacramento State</p>
+                <h1>Waste Operations</h1>
+                <p>Facilities dashboard access</p>
+            </div>
+        </div>
+        <label>Email
+            <input id="loginEmail" type="email" autocomplete="username" placeholder="employee1@csus.edu" required>
+        </label>
+        <label>Password
+            <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Password" required>
+        </label>
+        <button class="primary-button login-button" type="submit">Sign in</button>
+        <p id="loginError" class="login-error hidden" role="alert">Invalid demo email or password.</p>
+        <div class="demo-login-note">
+            <strong>Demo access</strong>
+            <span>employee1@csus.edu</span>
+            <span>Password: employee1</span>
+        </div>
+    </form>
+</div>
+
 <button class="mobile-menu-button" aria-label="Open navigation" onclick="toggleMenu()">☰</button>
 
 <aside id="sidebar" class="sidebar">
@@ -37,11 +64,12 @@
         </button>
     </nav>
 
-    <div class="sidebar-footer">
-        <span class="system-dot"></span>
-        <div>
-            <strong>Demo data</strong>
-            <small>Backend integration pending</small>
+    <div class="sidebar-footer account-footer">
+        <span class="account-icon">●</span>
+        <div class="sidebar-account">
+            <strong id="currentUserEmail">employee1@csus.edu</strong>
+            <small>Demo authenticated session</small>
+            <button class="logout-button" type="button" onclick="logoutUser()">Log out</button>
         </div>
     </div>
 </aside>
@@ -140,12 +168,6 @@
     <section id="mapPage" class="page hidden">
         <header class="page-header compact-header">
             <div><p class="eyebrow">Campus view</p><h1>Bin Map</h1><p class="page-subtitle">View active tri-bins by current fullness status.</p></div>
-            <div class="legend-inline">
-                <span><i class="legend-dot empty"></i>Empty</span>
-                <span><i class="legend-dot partial"></i>Partial</span>
-                <span><i class="legend-dot nearly"></i>Nearly full</span>
-                <span><i class="legend-dot overflow"></i>Overflowing</span>
-            </div>
         </header>
 
         <div class="map-shell">
@@ -187,7 +209,7 @@
             </div>
             <div class="table-wrap">
                 <table class="data-table management-table">
-                    <thead><tr><th>Bin</th><th>Location</th><th>Status</th><th>Battery</th><th>Last Reading</th><th>State</th><th>Actions</th></tr></thead>
+                    <thead><tr><th>Bin</th><th>Location</th><th>Status</th><th>Battery</th><th>Last Reading</th><th>Last Update</th><th>State</th><th>Actions</th></tr></thead>
                     <tbody id="binsTableBody"></tbody>
                 </table>
             </div>
@@ -272,6 +294,7 @@
             <label>Bin number<input id="binNumberInput" type="number" min="1" required></label>
             <label>Location description<input id="binLocationInput" type="text" required></label>
             <div class="form-grid"><label>Latitude<input id="binLatInput" type="number" step="0.000001" required></label><label>Longitude<input id="binLonInput" type="number" step="0.000001" required></label></div>
+            <div id="binAuditMeta" class="bin-audit-meta hidden"></div>
 
             <section id="sensorMaintenanceSection" class="sensor-maintenance hidden" aria-label="Sensor maintenance controls">
                 <div class="sensor-maintenance-heading">

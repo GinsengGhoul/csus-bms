@@ -1,4 +1,75 @@
 // ===============================
+// DEMO AUTHENTICATION
+// ===============================
+const DEMO_ACCOUNT = { email: "employee1@csus.edu", password: "employee1" };
+let currentUser = null;
+
+function setAuthenticatedUser(user) {
+    currentUser = user;
+    const loginScreen = document.getElementById("loginScreen");
+    const userLabel = document.getElementById("currentUserEmail");
+    if (userLabel) userLabel.textContent = user?.email || "Demo user";
+    if (loginScreen) loginScreen.classList.toggle("hidden", !!user);
+    document.body.classList.toggle("auth-locked", !user);
+}
+
+function handleLogin(event) {
+    event.preventDefault();
+    const email = document.getElementById("loginEmail").value.trim().toLowerCase();
+    const password = document.getElementById("loginPassword").value;
+    const error = document.getElementById("loginError");
+
+    if (email !== DEMO_ACCOUNT.email || password !== DEMO_ACCOUNT.password) {
+        error?.classList.remove("hidden");
+        return;
+    }
+
+    const user = { email: DEMO_ACCOUNT.email };
+    sessionStorage.setItem("csusDemoUser", JSON.stringify(user));
+    error?.classList.add("hidden");
+    setAuthenticatedUser(user);
+}
+
+function logoutUser() {
+    sessionStorage.removeItem("csusDemoUser");
+    setAuthenticatedUser(null);
+    document.getElementById("loginPassword").value = "";
+    document.getElementById("loginEmail").value = DEMO_ACCOUNT.email;
+    document.getElementById("loginError")?.classList.add("hidden");
+}
+
+function loadDemoSession() {
+    try {
+        const saved = JSON.parse(sessionStorage.getItem("csusDemoUser"));
+        if (saved?.email) {
+            setAuthenticatedUser(saved);
+            return;
+        }
+    } catch (_) {}
+    setAuthenticatedUser(null);
+    const emailInput = document.getElementById("loginEmail");
+    if (emailInput) emailInput.value = DEMO_ACCOUNT.email;
+}
+
+function recordBinUpdate(bin, action) {
+    if (!bin) return;
+    bin.lastModifiedAt = new Date();
+    bin.lastModifiedBy = currentUser?.email || "System";
+    bin.lastAction = action;
+}
+
+function formatAuditTime(bin) {
+    if (!bin?.lastModifiedAt) return "No manual updates yet";
+    const when = bin.lastModifiedAt instanceof Date ? bin.lastModifiedAt : new Date(bin.lastModifiedAt);
+    return when.toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
+}
+
+function auditText(bin) {
+    if (!bin?.lastModifiedAt) return "No manual updates yet";
+    return `${bin.lastAction || "Updated"} · ${bin.lastModifiedBy || "Unknown user"} · ${formatAuditTime(bin)}`;
+}
+
+// ===============================
 // NAVIGATION
 // ===============================
 function toggleMenu() {
@@ -13,6 +84,9 @@ function showPage(pageId) {
     document.querySelectorAll(".nav-link").forEach(link => {
         link.classList.toggle("active", link.dataset.page === pageId);
     });
+
+    // The map gets the entire viewport; navigation floats above it.
+    document.body.classList.toggle("map-mode", pageId === "mapPage");
 
     document.getElementById("sidebar").classList.remove("open");
 
@@ -653,13 +727,11 @@ demoLowBatteryBins.forEach((bin, index) => {
     bin.battery = demoLowBatteryLevels[index];
 });
 
-// Only two active sensors begin the demo having missed their expected reporting
-// window. Real backend data will not be capped.
-const activeDemoMisses = activeDemoBins.slice(2, 4);
+// Keep reliability visually high: only six active sensors begin with a missed
+// reading, and a reading is not considered missed until it is at least 12 hours old.
+const activeDemoMisses = activeDemoBins.slice(2, 8);
 activeDemoMisses.forEach(bin => {
-    bin.lastReading = new Date(
-        Date.now() - Math.ceil(bin.averageReadingIntervalMinutes * 1.35) * 60000
-    );
+    bin.lastReading = new Date(Date.now() - randomInt(12 * 60 + 15, 18 * 60) * 60000);
 });
 
 // ===============================
@@ -683,7 +755,7 @@ function statusColor(status) {
 function isLowBattery(bin) { return bin.battery <= 20; }
 function minutesSinceReading(bin) { return Math.max(0, Math.round((Date.now() - bin.lastReading.getTime()) / 60000)); }
 function hasMissedReading(bin) {
-    return bin.active && minutesSinceReading(bin) > bin.averageReadingIntervalMinutes;
+    return bin.active && minutesSinceReading(bin) >= 12 * 60;
 }
 function calculateAverage(type, list = activeBins()) {
     if (!list.length) return 0;
@@ -866,6 +938,7 @@ function createPopup(bin) {
         <div class="popup-title">Bin ${bin.bin}</div>
         <div class="popup-location">${escapeHtml(bin.description)}</div>
         <div class="last-reading">Last reading: ${formatReading(bin)} ${hasMissedReading(bin) ? "· Missed expected reading" : ""}</div>
+        <div class="last-reading audit-reading">Last update: ${escapeHtml(auditText(bin))}</div>
         <div class="waste-row"><div class="waste-icon ${getStatusClass(bin.waste.landfill)}">🗑️</div><div>Landfill</div><strong>${bin.waste.landfill}%</strong></div>
         <div class="waste-row"><div class="waste-icon ${getStatusClass(bin.waste.recycling)}">♻️</div><div>Recycling</div><strong>${bin.waste.recycling}%</strong></div>
         <div class="waste-row"><div class="waste-icon ${getStatusClass(bin.waste.compost)}">🌱</div><div>Compost</div><strong>${bin.waste.compost}%</strong></div>
@@ -879,6 +952,7 @@ function simulateCollection(binNumber) {
     if (!bin) return;
     bin.waste = { landfill: 0, recycling: 0, compost: 0 };
     bin.lastReading = new Date();
+    recordBinUpdate(bin, "Collection recorded");
     refreshMapData();
     renderAll();
     if (activePopup) activePopup.setHTML(createPopup(bin));
@@ -911,22 +985,34 @@ function renderBinsPage() {
             <td><strong>#${bin.bin}</strong></td><td>${escapeHtml(bin.description)}</td>
             <td><span class="status-pill ${status}">${statusLabel(status)}</span></td>
             <td>${bin.battery}%${isLowBattery(bin) ? " · Low" : ""}</td>
-            <td>${formatReading(bin)}</td><td>${bin.active ? "Active" : "Inactive"}</td>
+            <td>${formatReading(bin)}</td>
+            <td class="audit-cell"><strong>${escapeHtml(bin.lastAction || "No manual updates")}</strong>${bin.lastModifiedAt ? `${escapeHtml(bin.lastModifiedBy || "Unknown user")} · ${formatAuditTime(bin)}` : "—"}</td>
+            <td>${bin.active ? "Active" : "Inactive"}</td>
             <td>
                 <button class="action-button" onclick="openEditBin(${bin.bin})">Edit</button>
                 <button class="action-button" onclick="openEditBin(${bin.bin}, true)">Relocate</button>
                 <button class="action-button ${bin.active ? "danger" : ""}" onclick="toggleBinActive(${bin.bin})">${bin.active ? "Deactivate" : "Activate"}</button>
             </td></tr>`;
-    }).join("") || `<tr><td colspan="7">No bins match these filters.</td></tr>`;
+    }).join("") || `<tr><td colspan="8">No bins match these filters.</td></tr>`;
 }
 function openAddBin() {
     document.getElementById("binModalTitle").textContent = "Add Bin";
     document.getElementById("binForm").reset();
     document.getElementById("editingBinOriginal").value = "";
     document.getElementById("sensorMaintenanceSection").classList.add("hidden");
+    document.getElementById("binAuditMeta").classList.add("hidden");
     document.getElementById("sensorTestResult").classList.add("hidden");
     document.getElementById("binModal").classList.remove("hidden");
 }
+function updateBinAuditMeta(bin) {
+    const auditMeta = document.getElementById("binAuditMeta");
+    if (!auditMeta || !bin) return;
+    auditMeta.innerHTML = bin.lastModifiedAt
+        ? `<strong>Last update:</strong> ${escapeHtml(bin.lastAction || "Updated")} · ${escapeHtml(bin.lastModifiedBy || "Unknown user")} · ${formatAuditTime(bin)}`
+        : `<strong>Last update:</strong> No manual updates yet`;
+    auditMeta.classList.remove("hidden");
+}
+
 function openEditBin(binNumber, relocateOnly = false) {
     const bin = bins.find(item => item.bin === binNumber);
     if (!bin) return;
@@ -936,6 +1022,8 @@ function openEditBin(binNumber, relocateOnly = false) {
     document.getElementById("binLocationInput").value = bin.description;
     document.getElementById("binLatInput").value = bin.lat;
     document.getElementById("binLonInput").value = bin.lon;
+
+    updateBinAuditMeta(bin);
 
     const maintenance = document.getElementById("sensorMaintenanceSection");
     maintenance.classList.toggle("hidden", relocateOnly);
@@ -969,6 +1057,8 @@ function replaceEditingBinBattery() {
     if (!bin) return;
 
     bin.battery = 100;
+    recordBinUpdate(bin, "Battery replaced");
+    updateBinAuditMeta(bin);
     updateEditSensorMaintenance(bin);
     refreshMapData();
     renderAll();
@@ -995,6 +1085,8 @@ function testEditingBinSensor() {
         compost: jitterReading(bin.waste.compost)
     };
     bin.lastReading = new Date();
+    recordBinUpdate(bin, "Sensor test initiated");
+    updateBinAuditMeta(bin);
 
     updateEditSensorMaintenance(bin);
     refreshMapData();
@@ -1019,9 +1111,12 @@ function saveBinForm(event) {
         const bin = bins.find(item => item.bin === Number(original));
         if (!bin) return;
         bin.bin = binNumber; bin.description = description; bin.lat = lat; bin.lon = lon;
+        recordBinUpdate(bin, "Bin details updated");
         showToast(`Bin ${binNumber} updated.`);
     } else {
-        bins.push({ bin: binNumber, description, lat, lon, waste: {landfill:0,recycling:0,compost:0}, battery:100, lastReading:new Date(), active:true, fillRate:2.5, averageReadingIntervalMinutes:60, weeklyPickups:7 });
+        const newBin = { bin: binNumber, description, lat, lon, waste: {landfill:0,recycling:0,compost:0}, battery:100, lastReading:new Date(), active:true, fillRate:2.5, averageReadingIntervalMinutes:60, weeklyPickups:7 };
+        recordBinUpdate(newBin, "Bin added");
+        bins.push(newBin);
         showToast(`Bin ${binNumber} added.`);
     }
     closeBinModal(); refreshMapData(); renderAll(); renderBinsPage();
@@ -1030,6 +1125,7 @@ function toggleBinActive(binNumber) {
     const bin = bins.find(item => item.bin === binNumber);
     if (!bin) return;
     bin.active = !bin.active;
+    recordBinUpdate(bin, bin.active ? "Bin activated" : "Bin deactivated");
     refreshMapData(); renderAll(); renderBinsPage();
     showToast(`Bin ${bin.bin} ${bin.active ? "activated" : "deactivated"}.`);
 }
@@ -1183,8 +1279,8 @@ function renderAnalytics() {
     renderFillHistoryChart();
 }
 function exportData() {
-    const header = ["bin","location","latitude","longitude","landfill_pct","recycling_pct","compost_pct","highest_fill_pct","status","battery_pct","last_reading","avg_reading_interval_min","active","missed_expected_reading"];
-    const rows = bins.map(bin => [bin.bin, bin.description, bin.lat, bin.lon, bin.waste.landfill, bin.waste.recycling, bin.waste.compost, getHighestFill(bin), getWasteStatus(bin), bin.battery, bin.lastReading.toISOString(), bin.averageReadingIntervalMinutes, bin.active, hasMissedReading(bin)]);
+    const header = ["bin","location","latitude","longitude","landfill_pct","recycling_pct","compost_pct","highest_fill_pct","status","battery_pct","last_reading","last_modified_at","last_modified_by","last_action","avg_reading_interval_min","active","missed_expected_reading"];
+    const rows = bins.map(bin => [bin.bin, bin.description, bin.lat, bin.lon, bin.waste.landfill, bin.waste.recycling, bin.waste.compost, getHighestFill(bin), getWasteStatus(bin), bin.battery, bin.lastReading.toISOString(), bin.lastModifiedAt ? new Date(bin.lastModifiedAt).toISOString() : "", bin.lastModifiedBy || "", bin.lastAction || "", bin.averageReadingIntervalMinutes, bin.active, hasMissedReading(bin)]);
     const csv = [header, ...rows].map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(",")).join("\n");
     const blob = new Blob([csv], {type: "text/csv;charset=utf-8;"});
     const url = URL.createObjectURL(blob);
@@ -1304,6 +1400,7 @@ function showToast(message) {
 function renderAll() { renderOverview(); renderAnalytics(); renderAlerts(); }
 
 document.addEventListener("DOMContentLoaded", () => {
+    loadDemoSession();
     loadNotificationSettings();
     renderAll();
     renderBinsPage();
