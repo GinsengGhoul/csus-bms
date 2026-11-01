@@ -68,30 +68,70 @@ public class BinService {
         return bin;
     }
 
-    // TODO: Update an existing bin
+    // DOne: Update an existing bin
     public Bin updateBin(int id, Bin updatedBin) {
-        throw new UnsupportedOperationException(
-                "updateBin not implemented"
-        );
+        Bin existing = requireBin(id);
+
+        if (updatedBin == null) {
+            throw new IllegalArgumentException(
+                    "Updated bin cannot be null"
+            );
+        }
+
+        if (updatedBin.getBin() != id) {
+            throw new IllegalArgumentException(
+                    "Updated bin number must match the requested ID"
+            );
+        }
+        //Make sure only one thread can modify a bin at a time
+        synchronized (existing) {
+            existing.setDescription(updatedBin.getDescription());
+            existing.setLat(updatedBin.getLat());
+            existing.setLon(updatedBin.getLon());
+
+            recordAction(existing, "updateBin");
+        }
+
+        return existing;
     }
 
-    // TODO: Activate or deactivate a bin
+    // Done: Activate or deactivate a bin
     public Bin setBinActive(int id, boolean active) {
-        throw new UnsupportedOperationException(
-                "setBinActive not implemented"
-        );
+        Bin existing = requireBin(id);
+
+        //Make sure only one thread can modify a bin at a time
+        synchronized (existing) {
+            existing.setActive(active);
+
+            recordAction(
+                    existing,
+                    active ? "activateBin" : "deactivateBin"
+            );
+        }
+
+        return existing;
     }
 
-    // TODO: Relocate a bin
+
+    // Done: Relocate a bin
     public Bin relocateBin(
             int id,
             String description,
             double lat,
             double lon) {
 
-        throw new UnsupportedOperationException(
-                "relocateBin not implemented"
-        );
+        Bin existing = requireBin(id);
+
+        //Make sure only one thread can modify a bin at a time
+        synchronized (existing) {
+            existing.setDescription(description);
+            existing.setLat(lat);
+            existing.setLon(lon);
+
+            recordAction(existing, "relocateBin");
+        }
+
+        return existing;
     }
 
 
@@ -176,5 +216,33 @@ public class BinService {
                 "getPredictedHoursUntilFull not implemented"
         );
     }
+
+    // ================
+    // Helper Functions
+    // ================
+
+    //Records bin modifications
+    private void recordAction(Bin bin, String action) {
+        bin.setLastModifiedAt(Instant.now());
+        bin.setLastModifiedBy("BinService");
+        bin.setLastAction(action);
+    }
+
+    //Makes sure that  bin to be modified actually exists
+    private Bin requireBin(int id) {
+        if (id <= 0) {
+            throw new IllegalArgumentException(
+                    "Bin ID must be greater than 0"
+            );
+        }
+        Bin existing = bins.get(id);
+        if (existing == null) {
+            throw new IllegalArgumentException(
+                    "Bin not found: " + id
+            );
+        }
+        return existing;
+    }
+
 }
 

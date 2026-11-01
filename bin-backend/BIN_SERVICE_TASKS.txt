@@ -27,9 +27,9 @@ WHAT IS ALREADY IMPLEMENTED (DO NOT REWRITE)
 METHODS FOR TEAM (12 TODOs)
 
 Bin management:
-  [ ] updateBin(int id, Bin updatedBin)
-  [ ] setBinActive(int id, boolean active)
-  [ ] relocateBin(int id, String description, double lat, double lon)
+  [x] updateBin(int id, Bin updatedBin)
+  [x] setBinActive(int id, boolean active)
+  [x] relocateBin(int id, String description, double lat, double lon)
 
 Sensor management:
   [ ] updateSensorReading(int id, Bin.Waste waste, int battery, Instant readingTime)
