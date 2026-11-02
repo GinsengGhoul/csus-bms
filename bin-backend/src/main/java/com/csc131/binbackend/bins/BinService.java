@@ -139,24 +139,75 @@ public class BinService {
     // SENSOR MANAGEMENT
     // =========================
 
-    // TODO: Update readings from a sensor
+    // Updates a bin's sensor readings, battery level, and reading time.
     public Bin updateSensorReading(
-            int id,
-            Bin.Waste waste,
-            int battery,
-            Instant readingTime) {
+        int id,
+        Bin.Waste waste,
+        int battery,
+        Instant readingTime) {
 
-        throw new UnsupportedOperationException(
-                "updateSensorReading not implemented"
+    // A sensor reading must include waste compartment levels.
+    if (waste == null) {
+        throw new IllegalArgumentException(
+                "Waste reading cannot be null"
         );
     }
 
-    // TODO: Record a battery replacement
+    // Battery percentage must be between 0 and 100.
+    if (battery < 0 || battery > 100) {
+        throw new IllegalArgumentException(
+                "Battery must be between 0 and 100"
+        );
+    }
+
+    // Reject missing timestamps and readings dated in the future.
+    if (readingTime == null ||
+            readingTime.isAfter(Instant.now())) {
+        throw new IllegalArgumentException(
+                "Reading time must be present and not in the future"
+        );
+    }
+
+    // Find the bin or throw an exception if it does not exist.
+    Bin existing = requireBin(id);
+
+    // Allow only one thread holding this bin's lock to modify it at a time.
+    synchronized (existing) {
+
+        // Prevent older readings from replacing more recent data.
+        if (existing.getLastReading() != null &&
+                readingTime.isBefore(existing.getLastReading())) {
+            throw new IllegalArgumentException(
+                    "Reading cannot be older than the previous reading"
+            );
+        }
+
+        // Save the sensor data and record the modification.
+        existing.setWaste(waste);
+        existing.setBattery(battery);
+        existing.setLastReading(readingTime);
+        recordAction(existing, "updateSensorReading");
+    }
+
+    return existing;
+}
+
+    // Records a battery replacement by resetting its level to 100%.
     public Bin replaceBattery(int id) {
-        throw new UnsupportedOperationException(
-                "replaceBattery not implemented"
-        );
+
+    // Find the bin or throw an exception if it does not exist.
+    Bin existing = requireBin(id);
+
+    // Use the same lock as other bin modification methods.
+    synchronized (existing) {
+        existing.setBattery(100);
+
+        // Update the bin's audit information.
+        recordAction(existing, "replaceBattery");
     }
+
+    return existing;
+}
 
     // TODO: Request a sensor test
     public Bin testSensor(int id) {
@@ -170,12 +221,31 @@ public class BinService {
     // BIN STATUS AND MONITORING
     // =========================
 
-    // TODO: Determine fullness status
+    // Determines a bin's status using its fullest waste compartment.
     public String getBinStatus(int id) {
-        throw new UnsupportedOperationException(
-                "getBinStatus not implemented"
-        );
-    }
+    Bin existing = requireBin(id);
+    Bin.Waste waste = existing.getWaste();
+
+    // Find the highest percentage among the three compartments.
+    int highestFill = Math.max(
+            waste.landfill(),
+            Math.max(waste.recycling(), waste.compost())
+    );
+
+    // Proposed thresholds; confirm these rules with the team.
+
+    // Any compartment at 100% makes the bin full.
+    if (highestFill == 100) return "FULL";
+
+    // Any compartment from 80% through 99% makes it nearly full.
+    if (highestFill >= 80) return "NEAR_FULL";
+
+    // A maximum of 0% means all compartments are empty.
+    if (highestFill == 0) return "EMPTY";
+
+    // Otherwise, the fullest compartment is between 1% and 79%.
+    return "PARTIALLY_FULL";
+}
 
     // TODO: Find bins needing collection
     public List<Bin> getBinsNeedingCollection() {
@@ -184,12 +254,22 @@ public class BinService {
         );
     }
 
-    // TODO: Find bins with low batteries
+    // Returns bins with low batteries, sorted by bin number.
     public List<Bin> getLowBatteryBins() {
-        throw new UnsupportedOperationException(
-                "getLowBatteryBins not implemented"
-        );
+    List<Bin> result = new ArrayList<>();
+
+    // Proposed low-battery threshold: 20% or below.
+    for (Bin bin : bins.values()) {
+        if (bin.getBattery() <= 20) {
+            result.add(bin);
+        }
     }
+
+    // Keep the results in ascending order by bin number.
+    result.sort(Comparator.comparingInt(Bin::getBin));
+
+    return result;
+}
 
     // TODO: Find bins with missed readings
     public List<Bin> getMissedReadingBins() {
