@@ -2,8 +2,6 @@
 
 package com.csc131.binbackend.bins;
 
-import org.springframework.stereotype.Service;
-
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -11,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+
+import org.springframework.stereotype.Service;
 
 @Service
 public class BinService {
@@ -248,11 +248,28 @@ public class BinService {
 }
 
     // TODO: Find bins needing collection
-    public List<Bin> getBinsNeedingCollection() {
-        throw new UnsupportedOperationException(
-                "getBinsNeedingCollection not implemented"
-        );
+    
+public List<Bin> getBinsNeedingCollection() {
+    List<Bin> result = new ArrayList<>();
+
+    for (Bin bin : bins.values()) {
+        Bin.Waste waste = bin.getWaste();
+
+        if (bin.isActive() && waste != null) {
+            int highestFill = Math.max(
+                waste.landfill(),
+                Math.max(waste.recycling(), waste.compost())
+            );
+
+            if (highestFill >= 80) {
+                result.add(bin);
+            }
+        }
     }
+
+    result.sort(Comparator.comparingInt(Bin::getBin));
+    return result;
+}
 
     // Returns bins with low batteries, sorted by bin number.
     public List<Bin> getLowBatteryBins() {
@@ -272,11 +289,32 @@ public class BinService {
 }
 
     // TODO: Find bins with missed readings
-    public List<Bin> getMissedReadingBins() {
-        throw new UnsupportedOperationException(
-                "getMissedReadingBins not implemented"
-        );
+    
+public List<Bin> getMissedReadingBins() {
+    List<Bin> result = new ArrayList<>();
+    Instant now = Instant.now();
+
+    for (Bin bin : bins.values()) {
+        if (!bin.isActive()) {
+            continue;
+        }
+
+        Instant lastReading = bin.getLastReading();
+
+        long allowedMinutes =
+            2L * bin.getAverageReadingIntervalMinutes();
+
+        if (lastReading == null ||
+            lastReading.plusSeconds(
+                allowedMinutes * 60L).isBefore(now)) {
+            result.add(bin);
+        }
     }
+
+    result.sort(Comparator.comparingInt(Bin::getBin));
+    return result;
+}
+
 
 
     // =========================
@@ -284,18 +322,82 @@ public class BinService {
     // =========================
 
     // TODO: Calculate average compartment fullness
-    public double getAverageFill(String wasteType) {
-        throw new UnsupportedOperationException(
-                "getAverageFill not implemented"
+    
+public double getAverageFill(String wasteType) {
+    if (wasteType == null) {
+        throw new IllegalArgumentException(
+            "Waste type cannot be null"
         );
     }
 
-    // TODO: Predict hours until a bin is full
-    public double getPredictedHoursUntilFull(int id) {
-        throw new UnsupportedOperationException(
-                "getPredictedHoursUntilFull not implemented"
+    String type = wasteType.trim().toLowerCase(
+        java.util.Locale.ROOT
+    );
+
+    if (!type.equals("landfill") &&
+        !type.equals("recycling") &&
+        !type.equals("compost")) {
+        throw new IllegalArgumentException(
+            "Unknown waste type: " + wasteType
         );
     }
+
+    long total = 0;
+    int count = 0;
+
+    for (Bin bin : bins.values()) {
+        if (!bin.isActive()) {
+            continue;
+        }
+
+        Bin.Waste waste = bin.getWaste();
+
+        if (waste == null) {
+            continue;
+        }
+
+        switch (type) {
+            case "landfill" -> total += waste.landfill();
+            case "recycling" -> total += waste.recycling();
+            case "compost" -> total += waste.compost();
+        }
+
+        count++;
+    }
+
+    return count == 0 ? 0.0 : (double) total / count;
+}
+
+
+    // TODO: Predict hours until a bin is full
+    
+public double getPredictedHoursUntilFull(int id) {
+    Bin bin = requireBin(id);
+    Bin.Waste waste = bin.getWaste();
+
+    if (waste == null) {
+        throw new IllegalStateException(
+            "Bin has no waste reading: " + id
+        );
+    }
+
+    int highestFill = Math.max(
+        waste.landfill(),
+        Math.max(waste.recycling(), waste.compost())
+    );
+
+    if (highestFill >= 100) {
+        return 0.0;
+    }
+
+    double fillRate = bin.getFillRate();
+
+    if (fillRate <= 0.0) {
+        return Double.POSITIVE_INFINITY;
+    }
+
+    return (100.0 - highestFill) / fillRate;
+}
 
     // ================
     // Helper Functions
