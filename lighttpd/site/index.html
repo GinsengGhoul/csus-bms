@@ -28,7 +28,7 @@
         <button class="primary-button login-button" type="submit">Sign in</button>
         <p id="loginError" class="login-error hidden" role="alert">Invalid demo email or password.</p>
         <div class="demo-login-note">
-            <strong>Demo access</strong>
+            <strong>Demo administrator access</strong>
             <span>employee1@csus.edu</span>
             <span>Password: employee1</span>
         </div>
@@ -68,7 +68,7 @@
         <span class="account-icon">●</span>
         <div class="sidebar-account">
             <strong id="currentUserEmail">employee1@csus.edu</strong>
-            <small>Demo authenticated session</small>
+            <small>Demo administrator · Full access</small>
             <button class="logout-button" type="button" onclick="logoutUser()">Log out</button>
         </div>
     </div>
@@ -172,6 +172,25 @@
 
         <div class="map-shell">
             <div id="map"></div>
+            <!-- Admin zone tools: selection mode is separate from normal map navigation. -->
+            <div class="zone-admin-card">
+                <button id="zoneAdminToggle" class="filter-toggle" type="button" onclick="toggleZoneAdminMenu()" aria-expanded="false">Manage Zones <span>⌄</span></button>
+                <div id="zoneAdminMenu" class="zone-admin-menu hidden">
+                    <button class="primary-button full-button" type="button" onclick="startCreateZone()">+ Create Zone</button>
+                    <div id="zoneAdminList" class="zone-admin-list"></div>
+                    <small class="zone-help">Demo administrator · Saved in this browser only</small>
+                </div>
+            </div>
+            <div id="zoneEditor" class="zone-editor hidden" aria-live="polite">
+                <strong id="zoneEditorTitle">Create Zone</strong>
+                <small>Click individual bin markers, or drag a rectangle over several bins. Click a selected bin to remove it.</small>
+                <span id="zoneSelectedCount" class="zone-selection-count">0 bins selected</span>
+                <div class="zone-editor-actions">
+                    <button id="zoneCompleteButton" class="primary-button" type="button" onclick="finishZoneSelection()" disabled>Complete</button>
+                    <button class="secondary-button" type="button" onclick="cancelZoneEditing()">Cancel</button>
+                </div>
+            </div>
+            <div id="zoneSelectionRectangle" class="zone-selection-rectangle hidden" aria-hidden="true"></div>
             <div class="map-filter-card">
                 <button class="filter-toggle" onclick="toggleFilterMenu()">Filters <span>⌄</span></button>
                 <div id="filterMenu" class="map-filter-menu">
@@ -182,6 +201,13 @@
                     <div class="filter-divider"></div>
                     <label class="battery-filter"><input id="lowBatteryOnly" type="checkbox" onchange="toggleLowBatteryOnly()">Low battery only</label>
                     <small class="filter-note">Shows every low-battery sensor regardless of fullness filters.</small>
+                    <section id="mapZoneFilterSection" class="map-zone-filters hidden" aria-label="Zone filters">
+                        <div class="filter-divider"></div>
+                        <strong>Zones</strong>
+                        <label><input id="showAllZones" type="checkbox" checked onchange="toggleAllZoneVisibility(this.checked)"> Show all zones</label>
+                        <div id="mapZoneChoices" class="map-zone-choices"></div>
+                        <small class="filter-note">Outline colors show each zone; marker colors still show fullness.</small>
+                    </section>
                 </div>
             </div>
         </div>
@@ -196,6 +222,9 @@
         <article class="panel">
             <div class="toolbar">
                 <input id="binSearch" class="search-input" type="search" placeholder="Search bin number or location..." oninput="renderBinsPage()">
+                <select id="binZoneFilter" class="select-input hidden" onchange="renderBinsPage()" aria-label="Filter bins by zone">
+                    <option value="all">All bins</option>
+                </select>
                 <select id="binStatusFilter" class="select-input" onchange="renderBinsPage()">
                     <option value="all">All statuses</option>
                     <option value="service">Needs collection</option>
@@ -209,7 +238,7 @@
             </div>
             <div class="table-wrap">
                 <table class="data-table management-table">
-                    <thead><tr><th>Bin</th><th>Location</th><th>Status</th><th>Battery</th><th>Last Reading</th><th>Last Update</th><th>State</th><th>Actions</th></tr></thead>
+                    <thead><tr><th>Bin</th><th>Location</th><th>Zone</th><th>Status</th><th>Battery</th><th>Last Reading</th><th>Last Update</th><th>State</th><th>Actions</th></tr></thead>
                     <tbody id="binsTableBody"></tbody>
                 </table>
             </div>
@@ -218,13 +247,13 @@
 
     <section id="analyticsPage" class="page hidden">
         <header class="page-header">
-            <div><p class="eyebrow">Operations analysis</p><h1>Analytics</h1><p class="page-subtitle">Historical fill trends and current fullness distribution. Demo history begins in September 2026.</p></div>
+            <div><p class="eyebrow">Operations analysis</p><h1>Analytics</h1><p class="page-subtitle">Historical fill trends and current fullness distribution. Demo readings cover September and October 2026.</p></div>
             <button class="secondary-button" onclick="exportData()">⇩ Export CSV</button>
         </header>
 
         <div class="analytics-summary-grid">
             <article class="metric-card"><small>Collection frequency</small><strong id="collectionFrequency">0</strong><span>avg / bin / week</span></article>
-            <article class="metric-card"><small>History available</small><strong>7 days</strong><span>Sep 21–27, 2026 demo readings</span></article>
+            <article class="metric-card"><small>History available</small><strong>61 days</strong><span>Sep 1–Oct 31, 2026 simulated readings</span></article>
         </div>
 
         <article class="panel history-panel">
@@ -234,9 +263,15 @@
                     <h2>Average Fill Over Time</h2>
                     <p class="chart-note">Landfill, recycling, and compost average fullness. Periods without readings are intentionally shown as unavailable.</p>
                 </div>
-                <div class="range-toggle" aria-label="Chart time range">
-                    <button id="monthRangeButton" class="range-button active" onclick="setAnalyticsRange('month')">Month</button>
-                    <button id="yearRangeButton" class="range-button" onclick="setAnalyticsRange('year')">Year</button>
+                <div class="history-controls">
+                    <select id="historyMonthSelect" class="select-input history-month-select" aria-label="Choose history month" onchange="setAnalyticsMonth(this.value)">
+                        <option value="2026-09">September 2026</option>
+                        <option value="2026-10" selected>October 2026</option>
+                    </select>
+                    <div class="range-toggle" aria-label="Chart time range">
+                        <button id="monthRangeButton" class="range-button active" onclick="setAnalyticsRange('month')">Month</button>
+                        <button id="yearRangeButton" class="range-button" onclick="setAnalyticsRange('year')">Year</button>
+                    </div>
                 </div>
             </div>
 
@@ -244,11 +279,11 @@
                 <span><i class="series-dot landfill"></i>Landfill</span>
                 <span><i class="series-dot recycling"></i>Recycling</span>
                 <span><i class="series-dot compost"></i>Compost</span>
-                <span class="history-range-label" id="historyRangeLabel">September 2026</span>
+                <span class="history-range-label" id="historyRangeLabel">October 2026</span>
             </div>
 
             <div id="fillHistoryChart" class="fill-history-chart" role="img" aria-label="Average landfill, recycling, and compost fullness over time"></div>
-            <div id="historyAvailabilityNote" class="history-availability-note">Readings are available for Sep 21–27 only. Earlier dates have no stored history.</div>
+            <div id="historyAvailabilityNote" class="history-availability-note">Simulated daily readings are available for September and October 2026.</div>
         </article>
 
         <article class="panel">
@@ -285,6 +320,18 @@
         </div>
     </section>
 </main>
+
+<div id="zoneNameModal" class="modal-backdrop hidden" onclick="closeZoneNameModalFromBackdrop(event)">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="zoneNameTitle">
+        <div class="modal-header"><h2 id="zoneNameTitle">Name Zone</h2><button type="button" class="icon-button" onclick="closeZoneNameModal()" aria-label="Close">×</button></div>
+        <form id="zoneNameForm" onsubmit="saveZone(event)">
+            <label>Zone name<input id="zoneNameInput" type="text" maxlength="60" placeholder="e.g. North Campus" required></label>
+            <p id="zoneMoveWarning" class="zone-move-warning hidden"></p>
+            <p class="zone-help">A bin can belong to only one zone. Saving assignments here will move selected bins out of any previous zone.</p>
+            <div class="modal-actions"><button type="button" class="secondary-button" onclick="closeZoneNameModal()">Back to Selection</button><button type="submit" class="primary-button">Save Zone</button></div>
+        </form>
+    </div>
+</div>
 
 <div id="binModal" class="modal-backdrop hidden" onclick="closeModalFromBackdrop(event)">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="binModalTitle">
