@@ -833,6 +833,236 @@ function renderOverview() {
 }
 
 // ===============================
+// DEMO ZONE MANAGEMENT (ADMIN VIEW)
+// ===============================
+// Zone membership is stored locally and is NOT employee access control.
+const ZONE_STORAGE_KEY = "csusZonesV1";
+const ZONE_COLORS = ["#c084fc", "#f59e0b", "#2dd4bf", "#f472b6", "#a3e635", "#60a5fa", "#fb923c", "#f87171"];
+let zones = [];
+let zoneDraft = null; // { id: null | zoneId, selected: Set<number> }
+let zoneVisibilityAll = true;
+let visibleZoneKeys = new Set();
+let zoneDragStart = null;
+let suppressMapClickUntil = 0;
+
+function zoneKey(zone) { return `zone:${zone.id}`; }
+function getBinZone(binNumber) {
+    return zones.find(zone => zone.binIds.includes(Number(binNumber))) || null;
+}
+function saveZonesToStorage() {
+    try {
+        localStorage.setItem(ZONE_STORAGE_KEY, JSON.stringify(zones));
+        return true;
+    } catch (_) {
+        showToast("Zone could not be saved in this browser. Check storage settings.");
+        return false;
+    }
+}
+function loadZonesFromStorage() {
+    try {
+        const stored = JSON.parse(localStorage.getItem(ZONE_STORAGE_KEY) || "[]");
+        if (!Array.isArray(stored)) return;
+        const validBinNumbers = new Set(bins.map(bin => bin.bin));
+        const claimed = new Set();
+        zones = stored.filter(z => z && typeof z.id === "string" && /^z[\w-]+$/.test(z.id) && typeof z.name === "string" && Array.isArray(z.binIds))
+            .map((z, i) => ({
+                id: z.id,
+                name: z.name.trim().slice(0, 60) || `Zone ${i + 1}`,
+                color: ZONE_COLORS[i % ZONE_COLORS.length],
+                binIds: z.binIds.map(Number).filter(id => validBinNumbers.has(id) && !claimed.has(id) && (claimed.add(id), true))
+            }));
+    } catch (_) { zones = []; }
+    renderZoneControls();
+}
+function renderZoneControls() {
+    const adminList = document.getElementById("zoneAdminList");
+    if (adminList) {
+        adminList.innerHTML = zones.length ? zones.map(zone => `
+            <div class="zone-admin-item">
+                <span class="zone-color-dot" style="background:${zone.color}"></span>
+                <span class="zone-admin-item-label"><strong>${escapeHtml(zone.name)}</strong><small>${zone.binIds.length} bins</small></span>
+                <button class="action-button" type="button" onclick="startEditZone('${zone.id}')">Edit</button>
+                <button class="action-button danger" type="button" onclick="deleteZone('${zone.id}')">Delete</button>
+            </div>`).join("") : `<p class="zone-empty-note">No zones yet. Create one to assign bins.</p>`;
+    }
+    const zoneFilters = document.getElementById("mapZoneFilterSection");
+    if (zoneFilters) zoneFilters.classList.toggle("hidden", !zones.length);
+    const choices = document.getElementById("mapZoneChoices");
+    if (choices) {
+        choices.innerHTML = zones.map(zone => `
+            <label><input type="checkbox" data-zone-key="${zoneKey(zone)}" ${zoneVisibilityAll || visibleZoneKeys.has(zoneKey(zone)) ? "checked" : ""} onchange="toggleZoneVisibility(this.dataset.zoneKey,this.checked)">
+            <i class="legend-dot" style="background:${zone.color}"></i><span>${escapeHtml(zone.name)} <small>(${zone.binIds.length})</small></span></label>`).join("") + `
+            <label><input type="checkbox" data-zone-key="unassigned" ${zoneVisibilityAll || visibleZoneKeys.has("unassigned") ? "checked" : ""} onchange="toggleZoneVisibility('unassigned',this.checked)">
+            <i class="legend-dot unassigned-dot"></i><span>Unassigned <small>(${bins.filter(bin => !getBinZone(bin.bin)).length})</small></span></label>`;
+    }
+    const all = document.getElementById("showAllZones");
+    if (all) all.checked = zoneVisibilityAll;
+    const filter = document.getElementById("binZoneFilter");
+    if (filter) {
+        const previous = filter.value;
+        filter.classList.toggle("hidden", !zones.length);
+        filter.innerHTML = `<option value="all">All bins</option>` + zones.map(zone => `<option value="${zoneKey(zone)}">${escapeHtml(zone.name)}</option>`).join("") + `<option value="unassigned">Unassigned bins</option>`;
+        filter.value = [...filter.options].some(option => option.value === previous) ? previous : "all";
+    }
+    if (document.getElementById("binsTableBody")) renderBinsPage();
+    refreshMapData();
+}
+function toggleAllZoneVisibility(checked) {
+    zoneVisibilityAll = checked;
+    visibleZoneKeys = checked ? new Set() : new Set();
+    renderZoneControls();
+}
+function toggleZoneVisibility(key, checked) {
+    if (zoneVisibilityAll) {
+        visibleZoneKeys = new Set([...zones.map(zoneKey), "unassigned"]);
+        zoneVisibilityAll = false;
+    }
+    if (checked) visibleZoneKeys.add(key);
+    else visibleZoneKeys.delete(key);
+    const keys = [...zones.map(zoneKey), "unassigned"];
+    if (keys.every(k => visibleZoneKeys.has(k))) {
+        zoneVisibilityAll = true;
+        visibleZoneKeys.clear();
+    }
+    renderZoneControls();
+}
+function binMatchesZoneVisibility(bin) {
+    if (!zones.length || zoneVisibilityAll) return true;
+    const zone = getBinZone(bin.bin);
+    return visibleZoneKeys.has(zone ? zoneKey(zone) : "unassigned");
+}
+function toggleZoneAdminMenu() {
+    if (zoneDraft) return;
+    const menu = document.getElementById("zoneAdminMenu");
+    menu.classList.toggle("hidden");
+    document.getElementById("zoneAdminToggle").setAttribute("aria-expanded", String(!menu.classList.contains("hidden")));
+}
+function startCreateZone() { beginZoneEditing(null); }
+function startEditZone(id) { beginZoneEditing(zones.find(zone => zone.id === id)); }
+function beginZoneEditing(zone) {
+    if (zone === undefined) return;
+    zoneDraft = { id: zone?.id || null, selected: new Set(zone?.binIds || []) };
+    document.getElementById("zoneAdminMenu").classList.add("hidden");
+    document.getElementById("zoneAdminToggle").setAttribute("aria-expanded", "false");
+    document.getElementById("zoneAdminToggle").disabled = true;
+    document.getElementById("zoneEditorTitle").textContent = zone ? `Editing ${zone.name}` : "Create Zone";
+    document.getElementById("zoneEditor").classList.remove("hidden");
+    document.getElementById("filterMenu").classList.add("collapsed");
+    if (activePopup) { activePopup.remove(); activePopup = null; }
+    if (map) {
+        map.dragPan.disable();
+        map.boxZoom.disable();
+        map.getCanvas().style.cursor = "crosshair";
+    }
+    updateZoneEditorUI();
+    refreshMapData();
+}
+function updateZoneEditorUI() {
+    const count = zoneDraft?.selected.size || 0;
+    const selected = zoneDraft ? [...zoneDraft.selected] : [];
+    const moving = selected.filter(id => {
+        const other = getBinZone(id);
+        return other && other.id !== zoneDraft.id;
+    }).length;
+    document.getElementById("zoneSelectedCount").textContent = `${count} bin${count === 1 ? "" : "s"} selected${moving ? ` · ${moving} currently in other zones` : ""}`;
+    document.getElementById("zoneCompleteButton").disabled = !count;
+}
+function toggleDraftBin(binNumber) {
+    if (!zoneDraft) return;
+    if (zoneDraft.selected.has(binNumber)) zoneDraft.selected.delete(binNumber);
+    else zoneDraft.selected.add(binNumber);
+    updateZoneEditorUI();
+    refreshMapData();
+}
+function addDraftBinsFromRectangle(start, end) {
+    if (!zoneDraft || !map) return;
+    const xmin = Math.min(start.x, end.x), xmax = Math.max(start.x, end.x);
+    const ymin = Math.min(start.y, end.y), ymax = Math.max(start.y, end.y);
+    bins.forEach(bin => {
+        const point = map.project([bin.lon, bin.lat]);
+        if (point.x >= xmin && point.x <= xmax && point.y >= ymin && point.y <= ymax) zoneDraft.selected.add(bin.bin);
+    });
+    updateZoneEditorUI();
+    refreshMapData();
+}
+function finishZoneSelection() {
+    if (!zoneDraft || !zoneDraft.selected.size) return;
+    const existing = zones.find(zone => zone.id === zoneDraft.id);
+    document.getElementById("zoneNameTitle").textContent = existing ? "Save Zone Changes" : "Name New Zone";
+    document.getElementById("zoneNameInput").value = existing?.name || `Zone ${zones.length + 1}`;
+    const moving = [...zoneDraft.selected].filter(id => {
+        const zone = getBinZone(id);
+        return zone && zone.id !== zoneDraft.id;
+    }).length;
+    const warning = document.getElementById("zoneMoveWarning");
+    warning.classList.toggle("hidden", !moving);
+    warning.textContent = `${moving} selected bin${moving === 1 ? " is" : "s are"} assigned to other zones. Saving will transfer them to this zone.`;
+    document.getElementById("zoneNameModal").classList.remove("hidden");
+    document.getElementById("zoneNameInput").focus();
+    document.getElementById("zoneNameInput").select();
+}
+function closeZoneNameModal() { document.getElementById("zoneNameModal").classList.add("hidden"); }
+function closeZoneNameModalFromBackdrop(event) { if (event.target.id === "zoneNameModal") closeZoneNameModal(); }
+function saveZone(event) {
+    event.preventDefault();
+    if (!zoneDraft || !zoneDraft.selected.size) return;
+    const name = document.getElementById("zoneNameInput").value.trim();
+    if (!name || name.length > 60) { showToast("Enter a zone name (up to 60 characters)."); return; }
+    if (zones.some(zone => zone.id !== zoneDraft.id && zone.name.toLowerCase() === name.toLowerCase())) {
+        showToast("Another zone already has that name."); return;
+    }
+    const newZone = !zoneDraft.id;
+    const id = zoneDraft.id || `z${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    const selected = new Set(zoneDraft.selected);
+    zones.forEach(zone => { if (zone.id !== id) zone.binIds = zone.binIds.filter(binId => !selected.has(binId)); });
+    if (newZone) zones.push({ id, name, color: ZONE_COLORS[zones.length % ZONE_COLORS.length], binIds: [...selected] });
+    else {
+        const existing = zones.find(zone => zone.id === id);
+        if (existing) { existing.name = name; existing.binIds = [...selected]; }
+    }
+    const stored = saveZonesToStorage();
+    closeZoneNameModal();
+    cancelZoneEditing();
+    zoneVisibilityAll = true;
+    visibleZoneKeys.clear();
+    renderZoneControls();
+    if (stored) showToast(`${name} ${newZone ? "created" : "updated"} with ${selected.size} bins.`);
+    else showToast(`${name} updated for this session, but browser storage is unavailable.`);
+}
+function cancelZoneEditing() {
+    zoneDraft = null;
+    zoneDragStart = null;
+    document.getElementById("zoneEditor").classList.add("hidden");
+    document.getElementById("zoneSelectionRectangle").classList.add("hidden");
+    document.getElementById("zoneAdminToggle").disabled = false;
+    if (map) {
+        map.dragPan.enable();
+        map.boxZoom.enable();
+        map.getCanvas().style.cursor = "";
+    }
+    refreshMapData();
+}
+function deleteZone(id) {
+    const zone = zones.find(z => z.id === id);
+    if (!zone) return;
+    if (!window.confirm(`Delete ${zone.name}? Its ${zone.binIds.length} bins will become unassigned.`)) return;
+    zones = zones.filter(z => z.id !== id);
+    saveZonesToStorage();
+    zoneVisibilityAll = true;
+    visibleZoneKeys.clear();
+    renderZoneControls();
+    showToast(`${zone.name} deleted; its bins are now unassigned.`);
+}
+function updateZoneBinNumber(original, updated) {
+    if (Number(original) === Number(updated)) return;
+    zones.forEach(zone => {
+        zone.binIds = zone.binIds.map(id => id === Number(original) ? Number(updated) : id);
+    });
+    saveZonesToStorage();
+    renderZoneControls();
+}
+
+// ===============================
 // MAP
 // ===============================
 let map;
@@ -842,23 +1072,30 @@ const mapFilterState = { overflow: true, nearly: true, partial: true, empty: tru
 let lowBatteryOnly = false;
 
 function buildBinGeoJSON() {
-    const features = activeBins()
-        // Low-battery mode intentionally overrides the fullness checkboxes so
-        // maintenance staff always see every sensor that needs a battery.
-        .filter(bin => lowBatteryOnly
+    // Editing always shows every bin (including inactive), regardless of filters.
+    const features = (zoneDraft ? bins : activeBins())
+        .filter(bin => zoneDraft || binMatchesZoneVisibility(bin))
+        // Low-battery mode overrides only fullness; zone filtering still applies.
+        .filter(bin => zoneDraft || (lowBatteryOnly
             ? isLowBattery(bin)
-            : mapFilterState[getWasteStatus(bin)])
-        .map(bin => ({
+            : mapFilterState[getWasteStatus(bin)]))
+        .map(bin => {
+            const zone = getBinZone(bin.bin);
+            return ({
             type: "Feature",
             geometry: { type: "Point", coordinates: [bin.lon, bin.lat] },
             properties: {
                 bin: bin.bin,
                 status: getWasteStatus(bin),
-                color: statusColor(getWasteStatus(bin)),
-                strokeColor: isLowBattery(bin) ? "#2563eb" : "#0f172a",
-                strokeWidth: isLowBattery(bin) ? 4 : 2
+                color: bin.active ? statusColor(getWasteStatus(bin)) : "#94a3b8",
+                strokeColor: isLowBattery(bin) && bin.active ? "#2563eb" : "#0f172a",
+                strokeWidth: isLowBattery(bin) && bin.active ? 4 : 2,
+                zoneColor: zone?.color || "#64748b",
+                ringOpacity: zones.length ? (zone ? 0.95 : 0.35) : 0,
+                selected: !!zoneDraft?.selected.has(bin.bin)
             }
-        }));
+        });
+        });
     return { type: "FeatureCollection", features };
 }
 
@@ -877,6 +1114,22 @@ function initializeMap() {
     map.on("load", () => {
         map.addSource("bins", { type: "geojson", data: buildBinGeoJSON() });
         map.addLayer({
+            id: "zone-selected-ring", type: "circle", source: "bins",
+            paint: {
+                "circle-radius": ["interpolate", ["linear"], ["zoom"], 14, 12, 17, 19, 20, 22],
+                "circle-color": "#fde68a",
+                "circle-opacity": ["case", ["get", "selected"], 0.95, 0]
+            }
+        });
+        map.addLayer({
+            id: "zone-membership-ring", type: "circle", source: "bins",
+            paint: {
+                "circle-radius": ["interpolate", ["linear"], ["zoom"], 14, 9, 17, 14, 20, 17],
+                "circle-color": ["get", "zoneColor"],
+                "circle-opacity": ["get", "ringOpacity"]
+            }
+        });
+        map.addLayer({
             id: "bin-points", type: "circle", source: "bins",
             paint: {
                 "circle-radius": ["interpolate", ["linear"], ["zoom"], 14, 5, 17, 8, 20, 11],
@@ -886,13 +1139,41 @@ function initializeMap() {
                 "circle-opacity": 0.95
             }
         });
-        map.on("mouseenter", "bin-points", () => map.getCanvas().style.cursor = "pointer");
-        map.on("mouseleave", "bin-points", () => map.getCanvas().style.cursor = "");
+        map.on("mouseenter", "bin-points", () => map.getCanvas().style.cursor = zoneDraft ? "crosshair" : "pointer");
+        map.on("mouseleave", "bin-points", () => map.getCanvas().style.cursor = zoneDraft ? "crosshair" : "");
+        map.on("mousedown", event => {
+            if (!zoneDraft || event.originalEvent.button !== 0) return;
+            event.preventDefault();
+            zoneDragStart = { x: event.point.x, y: event.point.y };
+        });
+        map.on("mousemove", event => {
+            if (!zoneDraft || !zoneDragStart) return;
+            const {x, y} = zoneDragStart;
+            const end = event.point;
+            if (Math.hypot(end.x - x, end.y - y) < 5) return;
+            const rect = document.getElementById("zoneSelectionRectangle");
+            Object.assign(rect.style, {
+                left: `${Math.min(x, end.x)}px`, top: `${Math.min(y, end.y)}px`,
+                width: `${Math.abs(end.x - x)}px`, height: `${Math.abs(end.y - y)}px`
+            });
+            rect.classList.remove("hidden");
+        });
+        map.on("mouseup", event => {
+            if (!zoneDraft || !zoneDragStart) return;
+            const start = zoneDragStart;
+            zoneDragStart = null;
+            document.getElementById("zoneSelectionRectangle").classList.add("hidden");
+            if (Math.hypot(start.x - event.point.x, start.y - event.point.y) >= 5) {
+                addDraftBinsFromRectangle(start, event.point);
+                suppressMapClickUntil = Date.now() + 350;
+            }
+        });
         map.on("click", "bin-points", event => {
             const feature = event.features?.[0];
             if (!feature) return;
             const bin = bins.find(item => item.bin === Number(feature.properties.bin));
-            if (!bin) return;
+            if (!bin || Date.now() < suppressMapClickUntil) return;
+            if (zoneDraft) { toggleDraftBin(bin.bin); return; }
             if (activePopup) activePopup.remove();
             activePopup = new maplibregl.Popup({ offset: 12, maxWidth: "330px" })
                 .setLngLat(feature.geometry.coordinates)
@@ -937,6 +1218,7 @@ function createPopup(bin) {
     return `<div class="bin-popup">
         <div class="popup-title">Bin ${bin.bin}</div>
         <div class="popup-location">${escapeHtml(bin.description)}</div>
+        <div class="last-reading">Zone: ${escapeHtml(getBinZone(bin.bin)?.name || "Unassigned")}</div>
         <div class="last-reading">Last reading: ${formatReading(bin)} ${hasMissedReading(bin) ? "· Missed expected reading" : ""}</div>
         <div class="last-reading audit-reading">Last update: ${escapeHtml(auditText(bin))}</div>
         <div class="waste-row"><div class="waste-icon ${getStatusClass(bin.waste.landfill)}">🗑️</div><div>Landfill</div><strong>${bin.waste.landfill}%</strong></div>
@@ -970,7 +1252,11 @@ function setBinStatusFilter(value) {
 function renderBinsPage() {
     const search = (document.getElementById("binSearch")?.value || "").trim().toLowerCase();
     const filter = document.getElementById("binStatusFilter")?.value || "all";
+    const zoneFilter = document.getElementById("binZoneFilter")?.value || "all";
     let list = bins.filter(bin => bin.bin.toString().includes(search) || bin.description.toLowerCase().includes(search));
+    list = list.filter(bin => zoneFilter === "all" || (zoneFilter === "unassigned"
+        ? !getBinZone(bin.bin)
+        : zoneKey(getBinZone(bin.bin) || {id:""}) === zoneFilter));
     list = list.filter(bin => {
         if (filter === "all") return true;
         if (filter === "inactive") return !bin.active;
@@ -983,6 +1269,7 @@ function renderBinsPage() {
         const status = bin.active ? getWasteStatus(bin) : "inactive";
         return `<tr>
             <td><strong>#${bin.bin}</strong></td><td>${escapeHtml(bin.description)}</td>
+            <td><span class="zone-table-label">${getBinZone(bin.bin) ? `<i class="zone-color-dot" style="background:${getBinZone(bin.bin).color}"></i>${escapeHtml(getBinZone(bin.bin).name)}` : "Unassigned"}</span></td>
             <td><span class="status-pill ${status}">${statusLabel(status)}</span></td>
             <td>${bin.battery}%${isLowBattery(bin) ? " · Low" : ""}</td>
             <td>${formatReading(bin)}</td>
@@ -993,7 +1280,7 @@ function renderBinsPage() {
                 <button class="action-button" onclick="openEditBin(${bin.bin}, true)">Relocate</button>
                 <button class="action-button ${bin.active ? "danger" : ""}" onclick="toggleBinActive(${bin.bin})">${bin.active ? "Deactivate" : "Activate"}</button>
             </td></tr>`;
-    }).join("") || `<tr><td colspan="8">No bins match these filters.</td></tr>`;
+    }).join("") || `<tr><td colspan="9">No bins match these filters.</td></tr>`;
 }
 function openAddBin() {
     document.getElementById("binModalTitle").textContent = "Add Bin";
@@ -1111,6 +1398,7 @@ function saveBinForm(event) {
         const bin = bins.find(item => item.bin === Number(original));
         if (!bin) return;
         bin.bin = binNumber; bin.description = description; bin.lat = lat; bin.lon = lon;
+        updateZoneBinNumber(original, binNumber);
         recordBinUpdate(bin, "Bin details updated");
         showToast(`Bin ${binNumber} updated.`);
     } else {
@@ -1119,7 +1407,7 @@ function saveBinForm(event) {
         bins.push(newBin);
         showToast(`Bin ${binNumber} added.`);
     }
-    closeBinModal(); refreshMapData(); renderAll(); renderBinsPage();
+    closeBinModal(); renderZoneControls(); refreshMapData(); renderAll(); renderBinsPage();
 }
 function toggleBinActive(binNumber) {
     const bin = bins.find(item => item.bin === binNumber);
@@ -1134,26 +1422,42 @@ function toggleBinActive(binNumber) {
 // ANALYTICS + EXPORT
 // ===============================
 let analyticsRange = "month";
+let analyticsMonth = "2026-10"; // Show the most recent complete demo month first.
 
 function clampPercent(value) {
     return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-function buildDemoWeekHistory() {
-    const active = activeBins();
-    const current = {
-        landfill: calculateAverage("landfill", active),
-        recycling: calculateAverage("recycling", active),
-        compost: calculateAverage("compost", active)
-    };
+// Fixed, reproducible demo readings for every day of September and October 2026.
+// These are simulated historical averages, not real sensor or backend readings.
+function buildDemoHistory() {
+    const history = {};
+    for (const [monthKey, days, monthOffset] of [["2026-09", 30, 0], ["2026-10", 31, 30]]) {
+        history[monthKey] = Array.from({length: days}, (_, index) => {
+            const day = index + 1;
+            const t = monthOffset + index;
+            return {
+                day,
+                landfill: clampPercent(54 + (monthOffset ? 3 : 0) + 10 * Math.sin(t * 0.33) + 6 * Math.sin(t * 0.92)),
+                recycling: clampPercent(46 + (monthOffset ? 2 : 0) + 9 * Math.sin(t * 0.25 + 1.2) + 5 * Math.cos(t * 0.81)),
+                compost: clampPercent(49 + (monthOffset ? 4 : 0) + 8 * Math.cos(t * 0.29 + 0.5) + 6 * Math.sin(t * 0.77))
+            };
+        });
+    }
+    return history;
+}
 
-    const offsets = [-18, -13, -9, -4, -12, -6, 0];
-    return offsets.map((offset, index) => ({
-        day: 21 + index,
-        landfill: clampPercent(current.landfill + offset),
-        recycling: clampPercent(current.recycling + offset - 2),
-        compost: clampPercent(current.compost + offset + 2)
-    }));
+const demoFillHistory = buildDemoHistory();
+const demoHistoryMonths = {
+    "2026-09": {label: "September 2026", short: "Sep"},
+    "2026-10": {label: "October 2026", short: "Oct"}
+};
+
+function setAnalyticsMonth(value) {
+    if (!Object.prototype.hasOwnProperty.call(demoFillHistory, value)) return;
+    analyticsMonth = value;
+    analyticsRange = "month";
+    renderFillHistoryChart();
 }
 
 function setAnalyticsRange(range) {
@@ -1173,29 +1477,34 @@ function renderFillHistoryChart() {
     monthButton?.classList.toggle("active", analyticsRange === "month");
     yearButton?.classList.toggle("active", analyticsRange === "year");
 
-    const week = buildDemoWeekHistory();
+    const monthSelect = document.getElementById("historyMonthSelect");
+    if (monthSelect) {
+        monthSelect.value = analyticsMonth;
+        monthSelect.classList.toggle("hidden", analyticsRange === "year");
+    }
+
+    const monthInfo = demoHistoryMonths[analyticsMonth];
     let labels = [];
     let rows = [];
     let activeIndexes = [];
 
     if (analyticsRange === "month") {
-        labels = Array.from({length: 30}, (_, index) => String(index + 1));
-        const byDay = new Map(week.map(row => [row.day, row]));
-        rows = labels.map((_, index) => byDay.get(index + 1) || null);
-        activeIndexes = week.map(row => row.day - 1);
-        if (rangeLabel) rangeLabel.textContent = "September 2026";
-        if (availabilityNote) availabilityNote.textContent = "Readings are available for Sep 21–27 only. Earlier dates have no stored history; future dates are not plotted.";
+        rows = demoFillHistory[analyticsMonth];
+        labels = rows.map(row => String(row.day));
+        activeIndexes = rows.map((_, index) => index);
+        if (rangeLabel) rangeLabel.textContent = monthInfo.label;
+        if (availabilityNote) availabilityNote.textContent = `Showing simulated daily average fill for all ${rows.length} days of ${monthInfo.label}. These are demo values, not stored sensor readings.`;
     } else {
         labels = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-        const september = {
-            landfill: Math.round(week.reduce((sum,row) => sum + row.landfill, 0) / week.length),
-            recycling: Math.round(week.reduce((sum,row) => sum + row.recycling, 0) / week.length),
-            compost: Math.round(week.reduce((sum,row) => sum + row.compost, 0) / week.length)
-        };
-        rows = labels.map((_, index) => index === 8 ? september : null);
-        activeIndexes = [8];
+        const monthlyAverages = [demoFillHistory["2026-09"], demoFillHistory["2026-10"]].map(days => ({
+            landfill: Math.round(days.reduce((sum, row) => sum + row.landfill, 0) / days.length),
+            recycling: Math.round(days.reduce((sum, row) => sum + row.recycling, 0) / days.length),
+            compost: Math.round(days.reduce((sum, row) => sum + row.compost, 0) / days.length)
+        }));
+        rows = labels.map((_, index) => index === 8 ? monthlyAverages[0] : index === 9 ? monthlyAverages[1] : null);
+        activeIndexes = [8, 9];
         if (rangeLabel) rangeLabel.textContent = "2026";
-        if (availabilityNote) availabilityNote.textContent = "September is the first month with readings. January–August have no stored history, and future months are not plotted.";
+        if (availabilityNote) availabilityNote.textContent = "September and October show simulated monthly averages. Other months have no demo history.";
     }
 
     const width = 1000;
@@ -1221,8 +1530,8 @@ function renderFillHistoryChart() {
     }).join("");
 
     const labelIndexes = analyticsRange === "month"
-        ? new Set([0,4,9,14,19,20,21,22,23,24,25,26,29])
-        : new Set(labels.map((_,i) => i));
+        ? new Set([0, 4, 9, 14, 19, 24, labels.length - 1])
+        : new Set(labels.map((_, i) => i));
 
     const xLabels = labels.map((label,index) => {
         if (!labelIndexes.has(index)) return "";
@@ -1244,7 +1553,7 @@ function renderFillHistoryChart() {
         const dots = points.map(point => `
             <g>
                 <circle cx="${x(point.index)}" cy="${y(point.value)}" r="4.5" class="chart-point ${seriesItem.className}" />
-                <title>${seriesItem.label}: ${point.value}% · ${analyticsRange === "month" ? `Sep ${point.index+1}` : labels[point.index] + " 2026"}</title>
+                <title>${seriesItem.label}: ${point.value}% · ${analyticsRange === "month" ? `${monthInfo.short} ${point.index + 1}, 2026` : labels[point.index] + " 2026"}</title>
             </g>
         `).join("");
         return polyline + dots;
@@ -1402,6 +1711,7 @@ function renderAll() { renderOverview(); renderAnalytics(); renderAlerts(); }
 document.addEventListener("DOMContentLoaded", () => {
     loadDemoSession();
     loadNotificationSettings();
+    loadZonesFromStorage();
     renderAll();
     renderBinsPage();
 });

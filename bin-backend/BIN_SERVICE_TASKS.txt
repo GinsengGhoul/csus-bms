@@ -1,0 +1,75 @@
+BIN SERVICE IMPLEMENTATION
+
+TODO
+Help implement the unfinished methods in our Java Spring Boot bin backend.
+The service uses temp storage until we connect PostgreSQL.
+The dashboard frontend and push notification backend are separate work.
+
+WHERE TO FIND THE FILE
+
+Open the `bin-backend` project in IntelliJ IDEA.
+
+Main file:
+  src/main/java/com/csc131/binbackend/bins/BinService.java
+
+Related model:
+  src/main/java/com/csc131/binbackend/bins/Bin.java
+
+Expanded:
+  src > main > java > com.csc131.binbackend > bins > BinService.java
+
+WHAT IS ALREADY IMPLEMENTED (DO NOT REWRITE)
+
+  getAllBins()          - Retrieve all bins from the in-memory map
+  getBinById(int id)    - Retrieve one bin by its number
+  addBin(Bin bin)       - Add a bin; reject duplicate numbers
+
+METHODS FOR TEAM (12 TODOs)
+
+Bin management:
+  [x] updateBin(int id, Bin updatedBin)
+  [x] setBinActive(int id, boolean active)
+  [x] relocateBin(int id, String description, double lat, double lon)
+
+Sensor management:
+  [ ] updateSensorReading(int id, Bin.Waste waste, int battery, Instant readingTime)
+  [ ] replaceBattery(int id)
+  [ ] testSensor(int id)
+
+Status and monitoring:
+  [ ] getBinStatus(int id)
+  [ ] getBinsNeedingCollection()
+  [ ] getLowBatteryBins()
+  [ ] getMissedReadingBins()
+
+Analytics and predictions:
+  [ ] getAverageFill(String wasteType)
+  [ ] getPredictedHoursUntilFull(int id)
+
+HOW TO CONTRIBUTE
+
+1. Tell the team which method(s) you will work on before editing them.
+2. Open BinService.java and search for the "TODO" comments.
+3. Replace the UnsupportedOperationException in your assigned method with
+   a working implementation. Keep the existing method signature unless the
+   team agrees to change it.
+4. Work with the existing Bin model and the service's Map<Integer, Bin>.
+   Do not create a second Bin class or add PostgreSQL yet.
+5. Handle missing bin IDs and invalid inputs explicitly. Avoid returning
+   fake success, especially for real sensor operations.
+6. Add JUnit tests for each new method (suggested file:
+   src/test/java/com/csc131/binbackend/bins/BinServiceTest.java).
+7. Run the tests and check that the Spring Boot application still starts.
+8. Commit your changes on your assigned Git branch and coordinate merges
+   to avoid conflicts in BinService.java. Follow the team's Git workflow.
+
+
+NEXT
+
+- Do not edit the dashboard frontend or existing push-notification code yet.
+- BinController.java will be added separately to expose service methods as
+  HTTP endpoints to the frontend.
+- PostgreSQL integration will replace the temporary in-memory map later.
+- Historical readings and audit history may require additional models.
+- In-memory data disappears when Spring Boot restarts.
+
