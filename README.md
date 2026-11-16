@@ -47,8 +47,8 @@ Install the following:
 5. To stop the website, run:
 
    ```bash
-docker compose down
-```
+   docker compose down
+   ```
 
 ## Browser push notifications
 
@@ -100,3 +100,30 @@ docker exec -it csusBMS sh
 ```
 
 For version 1.0, only the map and dashboard are functional. The dashboard export feature is not yet complete.
+
+## How to run backend tests
+
+The normal profile must already be running. The output file contains user data
+and password hashes; keep it private.
+
+```sh
+docker compose --profile test run --rm --no-deps database-test
+```
+
+## Individual services and database reset
+
+Run a single step without its dependencies:
+
+```sh
+docker compose run --rm --no-deps backend-build
+docker compose run --rm --no-deps database-provision
+docker compose up -d --no-deps app
+```
+
+Provisioning DEMO data will not run unless it sees a fresh database and cannot be rerun against an existing
+database. To delete **all database data**:
+
+```sh
+docker compose down
+docker volume rm csc131-project_postgresSQL
+```
