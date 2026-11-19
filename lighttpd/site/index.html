@@ -20,7 +20,7 @@
             </div>
         </div>
         <label>Email
-            <input id="loginEmail" type="email" autocomplete="username" placeholder="employee1@csus.edu" required>
+            <input id="loginEmail" type="email" autocomplete="username" placeholder="admin@csus.edu" required>
         </label>
         <label>Password
             <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Password" required>
@@ -28,9 +28,10 @@
         <button class="primary-button login-button" type="submit">Sign in</button>
         <p id="loginError" class="login-error hidden" role="alert">Invalid demo email or password.</p>
         <div class="demo-login-note">
-            <strong>Demo administrator access</strong>
-            <span>employee1@csus.edu</span>
-            <span>Password: employee1</span>
+            <strong>Presentation-only demo accounts</strong>
+            <span>Admin: admin@csus.edu / 123</span>
+            <span>Employee: employee1@csus.edu / 123</span>
+            <span>Permissions are simulated in this browser; not secure authentication.</span>
         </div>
     </form>
 </div>
@@ -62,13 +63,16 @@
         <button class="nav-link" data-page="alertsPage" onclick="showPage('alertsPage')">
             <span class="nav-icon">!</span><span>Alerts</span>
         </button>
+        <button class="nav-link" data-page="permissionsPage" onclick="showPage('permissionsPage')">
+            <span class="nav-icon">⚙</span><span>Permissions</span>
+        </button>
     </nav>
 
     <div class="sidebar-footer account-footer">
         <span class="account-icon">●</span>
         <div class="sidebar-account">
-            <strong id="currentUserEmail">employee1@csus.edu</strong>
-            <small>Demo administrator · Full access</small>
+            <strong id="currentUserEmail">Not signed in</strong>
+            <small id="currentUserRole">Presentation demo</small>
             <button class="logout-button" type="button" onclick="logoutUser()">Log out</button>
         </div>
     </div>
@@ -81,6 +85,7 @@
                 <p class="eyebrow">Sacramento State</p>
                 <h1>Waste Operations Overview</h1>
                 <p class="page-subtitle">A quick view of bin fullness, sensor health, and collection priorities.</p>
+                <p id="viewScopeNote" class="scope-note" aria-live="polite"></p>
             </div>
             <div class="header-meta">
                 <span class="live-badge"><span class="system-dot"></span> Monitoring</span>
@@ -93,21 +98,25 @@
                 <div class="status-card-top"><span class="status-dot"></span><span>Empty</span></div>
                 <strong id="emptyCount" class="status-number">0</strong>
                 <small>Below 25% full</small>
+                <div id="emptyZoneBreakdown" class="zone-status-breakdown" aria-label="Zone breakdown"></div>
             </article>
             <article class="status-card status-partial">
                 <div class="status-card-top"><span class="status-dot"></span><span>Partially Full</span></div>
                 <strong id="partialCount" class="status-number">0</strong>
                 <small>25–69% full</small>
+                <div id="partialZoneBreakdown" class="zone-status-breakdown" aria-label="Zone breakdown"></div>
             </article>
             <article class="status-card status-nearly">
                 <div class="status-card-top"><span class="status-dot"></span><span>Nearly Full</span></div>
                 <strong id="nearlyCount" class="status-number">0</strong>
                 <small>70–89% full</small>
+                <div id="nearlyZoneBreakdown" class="zone-status-breakdown" aria-label="Zone breakdown"></div>
             </article>
             <article class="status-card status-overflow">
                 <div class="status-card-top"><span class="status-dot"></span><span>Overflowing</span></div>
                 <strong id="overflowCount" class="status-number">0</strong>
                 <small>90%+ full</small>
+                <div id="overflowZoneBreakdown" class="zone-status-breakdown" aria-label="Zone breakdown"></div>
             </article>
         </div>
 
@@ -158,7 +167,7 @@
             </div>
             <div class="table-wrap">
                 <table class="data-table">
-                    <thead><tr><th>Bin</th><th>Location</th><th>Highest Fill</th><th>Battery</th><th>Sensor</th><th>Prediction</th></tr></thead>
+                    <thead><tr><th>Bin</th><th>Location</th><th>Highest Fill</th><th>Battery</th><th>Sensor</th><th>Prediction</th><th>Zone</th></tr></thead>
                     <tbody id="priorityBinsBody"></tbody>
                 </table>
             </div>
@@ -173,7 +182,7 @@
         <div class="map-shell">
             <div id="map"></div>
             <!-- Admin zone tools: selection mode is separate from normal map navigation. -->
-            <div class="zone-admin-card">
+            <div id="zoneAdminCard" class="zone-admin-card">
                 <button id="zoneAdminToggle" class="filter-toggle" type="button" onclick="toggleZoneAdminMenu()" aria-expanded="false">Manage Zones <span>⌄</span></button>
                 <div id="zoneAdminMenu" class="zone-admin-menu hidden">
                     <button class="primary-button full-button" type="button" onclick="startCreateZone()">+ Create Zone</button>
@@ -216,7 +225,7 @@
     <section id="binsPage" class="page hidden">
         <header class="page-header">
             <div><p class="eyebrow">Authorized users</p><h1>Bin Management</h1><p class="page-subtitle">Search, add, edit, deactivate, or relocate campus tri-bins.</p></div>
-            <button class="primary-button" onclick="openAddBin()">+ Add Bin</button>
+            <button id="addBinButton" class="primary-button" onclick="openAddBin()">+ Add Bin</button>
         </header>
 
         <article class="panel">
@@ -261,7 +270,7 @@
                 <div>
                     <p class="eyebrow">Fill history</p>
                     <h2>Average Fill Over Time</h2>
-                    <p class="chart-note">Landfill, recycling, and compost average fullness. Periods without readings are intentionally shown as unavailable.</p>
+                    <p class="chart-note">Simulated landfill, recycling, and compost averages. Employees see demo trends based only on their assigned bins.</p>
                 </div>
                 <div class="history-controls">
                     <select id="historyMonthSelect" class="select-input history-month-select" aria-label="Choose history month" onchange="setAnalyticsMonth(this.value)">
@@ -319,6 +328,31 @@
             </article>
         </div>
     </section>
+
+    <section id="permissionsPage" class="page hidden">
+        <header class="page-header">
+            <div><p class="eyebrow">Administrator controls</p><h1>Employee Permissions</h1>
+                <p class="page-subtitle">Choose which pages and actions employees can use, and assign their campus zones.</p></div>
+            <span class="tag">Browser-only demo</span>
+        </header>
+        <div class="permissions-layout">
+            <article class="panel">
+                <div class="panel-heading"><div><p class="eyebrow">Employee account</p><h2>employee1@csus.edu</h2></div></div>
+                <p class="permissions-help">Check a page to let the employee open it. Hover or focus on Map or Bins to see additional permissions. Changes save automatically in this browser.</p>
+                <div id="permissionsList" class="permission-list"></div>
+            </article>
+            <article class="panel">
+                <div class="panel-heading"><div><p class="eyebrow">Zone visibility</p><h2>Assigned Zones</h2></div></div>
+                <p class="permissions-help">Employees only see bins, maps, totals, analytics, and alerts for their assigned zones. Unassigned bins remain admin-only.</p>
+                <div id="employeeZonePermissions" class="permission-zones"></div>
+                <p class="permissions-help">Create zones under Map → Manage Zones before assigning them here.</p>
+            </article>
+        </div>
+    </section>
+    <section id="noAccessPage" class="page hidden">
+        <header class="page-header"><div><p class="eyebrow">Access restricted</p><h1>No dashboard pages enabled</h1>
+            <p class="page-subtitle">Ask the demo administrator to enable at least one page in Permissions.</p></div></header>
+    </section>
 </main>
 
 <div id="zoneNameModal" class="modal-backdrop hidden" onclick="closeZoneNameModalFromBackdrop(event)">
@@ -340,6 +374,7 @@
             <input id="editingBinOriginal" type="hidden">
             <label>Bin number<input id="binNumberInput" type="number" min="1" required></label>
             <label>Location description<input id="binLocationInput" type="text" required></label>
+            <label id="binZoneField">Zone<select id="binAssignZone" class="select-input"></select></label>
             <div class="form-grid"><label>Latitude<input id="binLatInput" type="number" step="0.000001" required></label><label>Longitude<input id="binLonInput" type="number" step="0.000001" required></label></div>
             <div id="binAuditMeta" class="bin-audit-meta hidden"></div>
 

@@ -1,54 +1,185 @@
 // ===============================
-// DEMO AUTHENTICATION
+// PRESENTATION-ONLY ACCOUNTS + LOCAL PERMISSIONS
+// Not secure authentication; the backend must enforce permissions in production.
 // ===============================
-const DEMO_ACCOUNT = { email: "employee1@csus.edu", password: "employee1" };
+const DEMO_ACCOUNTS = {
+    "admin@csus.edu": {password: "123", role: "admin"},
+    "employee1@csus.edu": {password: "123", role: "employee"}
+};
+const EMPLOYEE_PERMISSIONS_KEY = "csusEmployeePermissionsV1";
+const EMPLOYEE_DEFAULTS = {
+    pages: {overviewPage:true, mapPage:true, binsPage:true, analyticsPage:true, alertsPage:true},
+    actions: {collect:false, add:false, edit:false, relocate:false, deactivate:false, delete:false},
+    zoneIds: []
+};
+let employeePermissions = JSON.parse(JSON.stringify(EMPLOYEE_DEFAULTS));
 let currentUser = null;
+let binFormAction = "add";
 
+function isAdmin() { return currentUser?.role === "admin"; }
+function canPage(page) {
+    if (!currentUser || !["overviewPage", "mapPage", "binsPage", "analyticsPage", "alertsPage", "permissionsPage"].includes(page)) return false;
+    if (isAdmin()) return true;
+    if (page === "permissionsPage") return false;
+    return employeePermissions.pages[page] === true;
+}
+function canAction(action) {
+    if (!currentUser || !["collect", "add", "edit", "relocate", "deactivate", "delete"].includes(action)) return false;
+    if (isAdmin()) return true;
+    const page = action === "collect" ? "mapPage" : "binsPage";
+    return canPage(page) && employeePermissions.actions[action] === true;
+}
+function allowedZones() {
+    return isAdmin() ? zones : zones.filter(zone => employeePermissions.zoneIds.includes(zone.id));
+}
+function canSeeBin(bin) {
+    if (!bin || !currentUser) return false;
+    if (isAdmin()) return true;
+    const zone = getBinZone(bin.bin);
+    return !!zone && employeePermissions.zoneIds.includes(zone.id);
+}
+function visibleBins() { return bins.filter(canSeeBin); }
+function loadEmployeePermissions() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(EMPLOYEE_PERMISSIONS_KEY) || "null");
+        if (saved && typeof saved === "object") {
+            for (const key of Object.keys(EMPLOYEE_DEFAULTS.pages)) {
+                if (typeof saved.pages?.[key] === "boolean") employeePermissions.pages[key] = saved.pages[key];
+            }
+            for (const key of Object.keys(EMPLOYEE_DEFAULTS.actions)) {
+                if (typeof saved.actions?.[key] === "boolean") employeePermissions.actions[key] = saved.actions[key];
+            }
+            if (Array.isArray(saved.zoneIds)) employeePermissions.zoneIds = saved.zoneIds.filter(id => typeof id === "string");
+        }
+    } catch (_) { /* Keep demo defaults. */ }
+}
+function saveEmployeePermissions() {
+    try { localStorage.setItem(EMPLOYEE_PERMISSIONS_KEY, JSON.stringify(employeePermissions)); }
+    catch (_) { showToast("Changes are active for this session but browser storage is unavailable."); }
+    renderPermissionsPage();
+}
+function setEmployeePagePermission(page, enabled) {
+    if (!isAdmin() || !(page in EMPLOYEE_DEFAULTS.pages)) return;
+    employeePermissions.pages[page] = enabled;
+    saveEmployeePermissions();
+}
+function setEmployeeActionPermission(action, enabled) {
+    if (!isAdmin() || !(action in EMPLOYEE_DEFAULTS.actions)) return;
+    employeePermissions.actions[action] = enabled;
+    saveEmployeePermissions();
+}
+function setEmployeeZonePermission(zoneId, enabled) {
+    if (!isAdmin() || !zones.some(zone => zone.id === zoneId)) return;
+    const ids = new Set(employeePermissions.zoneIds);
+    if (enabled) ids.add(zoneId); else ids.delete(zoneId);
+    employeePermissions.zoneIds = [...ids];
+    saveEmployeePermissions();
+}
+function renderPermissionsPage() {
+    if (!isAdmin()) return;
+    const list = document.getElementById("permissionsList");
+    const options = [
+        {page:"overviewPage", label:"Overview", actions:[]},
+        {page:"mapPage", label:"Map", actions:[["collect", "Allow collection"]]},
+        {page:"binsPage", label:"Bins", actions:[["add", "Add bin"], ["edit", "Edit / maintain bin"], ["relocate", "Relocate bin"], ["deactivate", "Deactivate / activate bin"], ["delete", "Delete bin"]]},
+        {page:"analyticsPage", label:"Analytics", actions:[]},
+        {page:"alertsPage", label:"Alerts", actions:[]}
+    ];
+    if (list) list.innerHTML = options.map(({page,label,actions}) => `
+        <div class="permission-card">
+            <label class="permission-row"><span>${label}</span><input type="checkbox" ${employeePermissions.pages[page] ? "checked" : ""} onchange="setEmployeePagePermission('${page}',this.checked)"></label>
+            ${actions.length ? `<div class="permission-sublist" aria-label="${label} actions">${actions.map(([action,name]) => `
+                <label class="permission-row"><span>${name}</span><input type="checkbox" ${employeePermissions.actions[action] ? "checked" : ""} ${!employeePermissions.pages[page] ? "disabled" : ""} onchange="setEmployeeActionPermission('${action}',this.checked)"></label>`).join("")}</div>` : ""}
+        </div>`).join("");
+    const zoneList = document.getElementById("employeeZonePermissions");
+    if (zoneList) zoneList.innerHTML = zones.length ? zones.map(zone => `
+        <label class="permission-zone-option"><span><i class="zone-color-dot" style="background:${zone.color}"></i>${escapeHtml(zone.name)} <small>(${zone.binIds.length} bins)</small></span>
+        <input type="checkbox" ${employeePermissions.zoneIds.includes(zone.id) ? "checked" : ""} onchange="setEmployeeZonePermission('${zone.id}',this.checked)"></label>`).join("") : `<p class="zone-empty-note">No zones created yet. Go to Map → Manage Zones first.</p>`;
+}
+function applyRoleUI() {
+    const userLabel = document.getElementById("currentUserEmail");
+    const roleLabel = document.getElementById("currentUserRole");
+    if (userLabel) userLabel.textContent = currentUser?.email || "Not signed in";
+    if (roleLabel) roleLabel.textContent = isAdmin() ? "Demo administrator · Full access" : "Demo employee · Assigned zones only";
+    document.getElementById("loginScreen")?.classList.toggle("hidden", !!currentUser);
+    document.body.classList.toggle("auth-locked", !currentUser);
+    document.querySelectorAll(".nav-link[data-page]").forEach(link => {
+        link.classList.toggle("hidden", !canPage(link.dataset.page));
+    });
+    document.getElementById("zoneAdminCard")?.classList.toggle("hidden", !isAdmin());
+    document.getElementById("addBinButton")?.classList.toggle("hidden", !canAction("add"));
+    const note = document.getElementById("viewScopeNote");
+    if (note) note.textContent = isAdmin() ? "All campus bins · All zones" : employeePermissions.zoneIds.length
+        ? `Your assigned zones: ${allowedZones().map(z => z.name).join(", ") || "None available"}`
+        : "No zones assigned yet. Ask an administrator to assign a zone in Permissions.";
+}
+function refreshAccountViews() {
+    zoneVisibilityAll = true;
+    visibleZoneKeys.clear();
+    if (activePopup) { activePopup.remove(); activePopup = null; }
+    if (zoneDraft) cancelZoneEditing();
+    applyRoleUI();
+    renderZoneControls();
+    renderPermissionsPage();
+    renderAll();
+    renderBinsPage();
+    refreshMapData();
+    const first = [...document.querySelectorAll(".nav-link[data-page]")]
+        .find(link => canPage(link.dataset.page))?.dataset.page;
+    const activePage = document.querySelector(".page:not(.hidden)")?.id;
+    document.querySelectorAll(".page").forEach(page => {
+        if (!canPage(page.id)) page.classList.add("hidden");
+    });
+    const noAccess = document.getElementById("noAccessPage");
+    if (noAccess) noAccess.classList.toggle("hidden", !!first || !currentUser);
+    if (currentUser && first) showPage(canPage(activePage) ? activePage : first);
+    if (map && map.getSource("bins")) {
+        const bounds = new maplibregl.LngLatBounds();
+        activeBins().forEach(bin => bounds.extend([bin.lon, bin.lat]));
+        if (!bounds.isEmpty()) map.fitBounds(bounds, {padding:60, maxZoom:17, duration:0});
+    }
+}
 function setAuthenticatedUser(user) {
     currentUser = user;
-    const loginScreen = document.getElementById("loginScreen");
-    const userLabel = document.getElementById("currentUserEmail");
-    if (userLabel) userLabel.textContent = user?.email || "Demo user";
-    if (loginScreen) loginScreen.classList.toggle("hidden", !!user);
-    document.body.classList.toggle("auth-locked", !user);
+    applyRoleUI();
 }
-
 function handleLogin(event) {
     event.preventDefault();
     const email = document.getElementById("loginEmail").value.trim().toLowerCase();
     const password = document.getElementById("loginPassword").value;
-    const error = document.getElementById("loginError");
-
-    if (email !== DEMO_ACCOUNT.email || password !== DEMO_ACCOUNT.password) {
-        error?.classList.remove("hidden");
+    const account = DEMO_ACCOUNTS[email];
+    if (!account || account.password !== password) {
+        document.getElementById("loginError")?.classList.remove("hidden");
         return;
     }
-
-    const user = { email: DEMO_ACCOUNT.email };
-    sessionStorage.setItem("csusDemoUser", JSON.stringify(user));
-    error?.classList.add("hidden");
+    const user = {email, role: account.role};
+    sessionStorage.setItem("csusDemoUser", JSON.stringify({email}));
+    document.getElementById("loginError")?.classList.add("hidden");
+    document.getElementById("loginPassword").value = "";
     setAuthenticatedUser(user);
+    loadNotificationSettings();
+    refreshAccountViews();
 }
-
 function logoutUser() {
     sessionStorage.removeItem("csusDemoUser");
     setAuthenticatedUser(null);
     document.getElementById("loginPassword").value = "";
-    document.getElementById("loginEmail").value = DEMO_ACCOUNT.email;
+    document.getElementById("loginEmail").value = "admin@csus.edu";
     document.getElementById("loginError")?.classList.add("hidden");
+    if (activePopup) { activePopup.remove(); activePopup = null; }
+    document.getElementById("binModal")?.classList.add("hidden");
+    document.getElementById("zoneNameModal")?.classList.add("hidden");
+    if (zoneDraft) cancelZoneEditing();
+    refreshMapData();
 }
-
 function loadDemoSession() {
     try {
         const saved = JSON.parse(sessionStorage.getItem("csusDemoUser"));
-        if (saved?.email) {
-            setAuthenticatedUser(saved);
-            return;
-        }
+        const account = DEMO_ACCOUNTS[saved?.email];
+        if (account) { setAuthenticatedUser({email:saved.email, role:account.role}); return; }
     } catch (_) {}
     setAuthenticatedUser(null);
-    const emailInput = document.getElementById("loginEmail");
-    if (emailInput) emailInput.value = DEMO_ACCOUNT.email;
+    document.getElementById("loginEmail").value = "admin@csus.edu";
 }
 
 function recordBinUpdate(bin, action) {
@@ -77,6 +208,8 @@ function toggleMenu() {
 }
 
 function showPage(pageId) {
+    if (!canPage(pageId)) return;
+    document.getElementById("noAccessPage")?.classList.add("hidden");
     document.querySelectorAll(".page").forEach(page => page.classList.add("hidden"));
     const target = document.getElementById(pageId);
     if (target) target.classList.remove("hidden");
@@ -97,6 +230,7 @@ function showPage(pageId) {
     if (pageId === "binsPage") renderBinsPage();
     if (pageId === "analyticsPage") renderAnalytics();
     if (pageId === "alertsPage") renderAlerts();
+    if (pageId === "permissionsPage") renderPermissionsPage();
 }
 
 // Compatibility wrappers from the previous version.
@@ -737,7 +871,7 @@ activeDemoMisses.forEach(bin => {
 // ===============================
 // STATUS + DATA HELPERS
 // ===============================
-function activeBins() { return bins.filter(bin => bin.active); }
+function activeBins() { return visibleBins().filter(bin => bin.active); }
 function getHighestFill(bin) { return Math.max(bin.waste.landfill, bin.waste.recycling, bin.waste.compost); }
 function getWasteStatus(bin) {
     const fill = getHighestFill(bin);
@@ -795,6 +929,7 @@ function renderOverview() {
     document.getElementById("partialCount").textContent = counts.partial;
     document.getElementById("nearlyCount").textContent = counts.nearly;
     document.getElementById("overflowCount").textContent = counts.overflow;
+    ["empty", "partial", "nearly", "overflow"].forEach(status => renderZoneStatusDetails(status, active));
     document.getElementById("needsCollectionCount").textContent = counts.nearly + counts.overflow;
     document.getElementById("lowBatteryCount").textContent = active.filter(isLowBattery).length;
     document.getElementById("offlineCount").textContent = active.filter(hasMissedReading).length;
@@ -829,7 +964,8 @@ function renderOverview() {
             <td>${bin.battery}%${isLowBattery(bin) ? " · Low" : ""}</td>
             <td class="${hasMissedReading(bin) ? "sensor-offline" : "sensor-online"}">${hasMissedReading(bin) ? "Missed reading" : "On schedule"}</td>
             <td>${predictionText(bin)}</td>
-        </tr>`).join("") : `<tr><td colspan="6">No bins currently require collection.</td></tr>`;
+            <td><span class="zone-table-label">${escapeHtml(formatBinZone(bin))}</span></td>
+        </tr>`).join("") : `<tr><td colspan="7">No bins currently require collection.</td></tr>`;
 }
 
 // ===============================
@@ -848,6 +984,20 @@ let suppressMapClickUntil = 0;
 function zoneKey(zone) { return `zone:${zone.id}`; }
 function getBinZone(binNumber) {
     return zones.find(zone => zone.binIds.includes(Number(binNumber))) || null;
+}
+function formatBinZone(bin) { return getBinZone(bin.bin)?.name || "Unassigned"; }
+function renderZoneStatusDetails(status, active) {
+    const target = document.getElementById(`${status}ZoneBreakdown`);
+    if (!target) return;
+    const group = new Map();
+    active.filter(bin => getWasteStatus(bin) === status).forEach(bin => {
+        const zoneName = formatBinZone(bin);
+        group.set(zoneName, (group.get(zoneName) || 0) + 1);
+    });
+    const entries = [...group].sort((a,b) => b[1] - a[1]);
+    target.innerHTML = entries.length ? entries.map(([name,count]) => `
+        <span class="zone-status-item" title="${escapeHtml(name)}: ${count} bin(s)"><span>${escapeHtml(name)}</span><strong>${count}</strong></span>`).join("")
+        : `<span class="zone-status-empty">No bins in this status</span>`;
 }
 function saveZonesToStorage() {
     try {
@@ -875,8 +1025,9 @@ function loadZonesFromStorage() {
     renderZoneControls();
 }
 function renderZoneControls() {
+    const scopedZones = allowedZones();
     const adminList = document.getElementById("zoneAdminList");
-    if (adminList) {
+    if (adminList && isAdmin()) {
         adminList.innerHTML = zones.length ? zones.map(zone => `
             <div class="zone-admin-item">
                 <span class="zone-color-dot" style="background:${zone.color}"></span>
@@ -886,22 +1037,22 @@ function renderZoneControls() {
             </div>`).join("") : `<p class="zone-empty-note">No zones yet. Create one to assign bins.</p>`;
     }
     const zoneFilters = document.getElementById("mapZoneFilterSection");
-    if (zoneFilters) zoneFilters.classList.toggle("hidden", !zones.length);
+    if (zoneFilters) zoneFilters.classList.toggle("hidden", !scopedZones.length);
     const choices = document.getElementById("mapZoneChoices");
     if (choices) {
-        choices.innerHTML = zones.map(zone => `
+        choices.innerHTML = scopedZones.map(zone => `
             <label><input type="checkbox" data-zone-key="${zoneKey(zone)}" ${zoneVisibilityAll || visibleZoneKeys.has(zoneKey(zone)) ? "checked" : ""} onchange="toggleZoneVisibility(this.dataset.zoneKey,this.checked)">
-            <i class="legend-dot" style="background:${zone.color}"></i><span>${escapeHtml(zone.name)} <small>(${zone.binIds.length})</small></span></label>`).join("") + `
+            <i class="legend-dot" style="background:${zone.color}"></i><span>${escapeHtml(zone.name)} <small>(${zone.binIds.length})</small></span></label>`).join("") + (isAdmin() ? `
             <label><input type="checkbox" data-zone-key="unassigned" ${zoneVisibilityAll || visibleZoneKeys.has("unassigned") ? "checked" : ""} onchange="toggleZoneVisibility('unassigned',this.checked)">
-            <i class="legend-dot unassigned-dot"></i><span>Unassigned <small>(${bins.filter(bin => !getBinZone(bin.bin)).length})</small></span></label>`;
+            <i class="legend-dot unassigned-dot"></i><span>Unassigned <small>(${visibleBins().filter(bin => !getBinZone(bin.bin)).length})</small></span></label>` : "");
     }
     const all = document.getElementById("showAllZones");
     if (all) all.checked = zoneVisibilityAll;
     const filter = document.getElementById("binZoneFilter");
     if (filter) {
         const previous = filter.value;
-        filter.classList.toggle("hidden", !zones.length);
-        filter.innerHTML = `<option value="all">All bins</option>` + zones.map(zone => `<option value="${zoneKey(zone)}">${escapeHtml(zone.name)}</option>`).join("") + `<option value="unassigned">Unassigned bins</option>`;
+        filter.classList.toggle("hidden", !scopedZones.length);
+        filter.innerHTML = `<option value="all">All bins</option>` + scopedZones.map(zone => `<option value="${zoneKey(zone)}">${escapeHtml(zone.name)}</option>`).join("") + (isAdmin() ? `<option value="unassigned">Unassigned bins</option>` : "");
         filter.value = [...filter.options].some(option => option.value === previous) ? previous : "all";
     }
     if (document.getElementById("binsTableBody")) renderBinsPage();
@@ -914,12 +1065,12 @@ function toggleAllZoneVisibility(checked) {
 }
 function toggleZoneVisibility(key, checked) {
     if (zoneVisibilityAll) {
-        visibleZoneKeys = new Set([...zones.map(zoneKey), "unassigned"]);
+        visibleZoneKeys = new Set([...allowedZones().map(zoneKey), ...(isAdmin() ? ["unassigned"] : [])]);
         zoneVisibilityAll = false;
     }
     if (checked) visibleZoneKeys.add(key);
     else visibleZoneKeys.delete(key);
-    const keys = [...zones.map(zoneKey), "unassigned"];
+    const keys = [...allowedZones().map(zoneKey), ...(isAdmin() ? ["unassigned"] : [])];
     if (keys.every(k => visibleZoneKeys.has(k))) {
         zoneVisibilityAll = true;
         visibleZoneKeys.clear();
@@ -932,7 +1083,7 @@ function binMatchesZoneVisibility(bin) {
     return visibleZoneKeys.has(zone ? zoneKey(zone) : "unassigned");
 }
 function toggleZoneAdminMenu() {
-    if (zoneDraft) return;
+    if (!isAdmin() || zoneDraft) return;
     const menu = document.getElementById("zoneAdminMenu");
     menu.classList.toggle("hidden");
     document.getElementById("zoneAdminToggle").setAttribute("aria-expanded", String(!menu.classList.contains("hidden")));
@@ -940,7 +1091,7 @@ function toggleZoneAdminMenu() {
 function startCreateZone() { beginZoneEditing(null); }
 function startEditZone(id) { beginZoneEditing(zones.find(zone => zone.id === id)); }
 function beginZoneEditing(zone) {
-    if (zone === undefined) return;
+    if (!isAdmin() || zone === undefined) return;
     zoneDraft = { id: zone?.id || null, selected: new Set(zone?.binIds || []) };
     document.getElementById("zoneAdminMenu").classList.add("hidden");
     document.getElementById("zoneAdminToggle").setAttribute("aria-expanded", "false");
@@ -1005,6 +1156,7 @@ function closeZoneNameModal() { document.getElementById("zoneNameModal").classLi
 function closeZoneNameModalFromBackdrop(event) { if (event.target.id === "zoneNameModal") closeZoneNameModal(); }
 function saveZone(event) {
     event.preventDefault();
+    if (!isAdmin()) return;
     if (!zoneDraft || !zoneDraft.selected.size) return;
     const name = document.getElementById("zoneNameInput").value.trim();
     if (!name || name.length > 60) { showToast("Enter a zone name (up to 60 characters)."); return; }
@@ -1026,6 +1178,8 @@ function saveZone(event) {
     zoneVisibilityAll = true;
     visibleZoneKeys.clear();
     renderZoneControls();
+    renderPermissionsPage();
+    renderAll();
     if (stored) showToast(`${name} ${newZone ? "created" : "updated"} with ${selected.size} bins.`);
     else showToast(`${name} updated for this session, but browser storage is unavailable.`);
 }
@@ -1043,6 +1197,7 @@ function cancelZoneEditing() {
     refreshMapData();
 }
 function deleteZone(id) {
+    if (!isAdmin()) return;
     const zone = zones.find(z => z.id === id);
     if (!zone) return;
     if (!window.confirm(`Delete ${zone.name}? Its ${zone.binIds.length} bins will become unassigned.`)) return;
@@ -1051,6 +1206,8 @@ function deleteZone(id) {
     zoneVisibilityAll = true;
     visibleZoneKeys.clear();
     renderZoneControls();
+    renderPermissionsPage();
+    renderAll();
     showToast(`${zone.name} deleted; its bins are now unassigned.`);
 }
 function updateZoneBinNumber(original, updated) {
@@ -1073,7 +1230,7 @@ let lowBatteryOnly = false;
 
 function buildBinGeoJSON() {
     // Editing always shows every bin (including inactive), regardless of filters.
-    const features = (zoneDraft ? bins : activeBins())
+    const features = (zoneDraft && isAdmin() ? bins : activeBins())
         .filter(bin => zoneDraft || binMatchesZoneVisibility(bin))
         // Low-battery mode overrides only fullness; zone filtering still applies.
         .filter(bin => zoneDraft || (lowBatteryOnly
@@ -1172,7 +1329,7 @@ function initializeMap() {
             const feature = event.features?.[0];
             if (!feature) return;
             const bin = bins.find(item => item.bin === Number(feature.properties.bin));
-            if (!bin || Date.now() < suppressMapClickUntil) return;
+            if (!canSeeBin(bin) || Date.now() < suppressMapClickUntil) return;
             if (zoneDraft) { toggleDraftBin(bin.bin); return; }
             if (activePopup) activePopup.remove();
             activePopup = new maplibregl.Popup({ offset: 12, maxWidth: "330px" })
@@ -1226,12 +1383,12 @@ function createPopup(bin) {
         <div class="waste-row"><div class="waste-icon ${getStatusClass(bin.waste.compost)}">🌱</div><div>Compost</div><strong>${bin.waste.compost}%</strong></div>
         <div class="waste-row"><div class="waste-icon status-blue">🔋</div><div>Battery</div><strong>${bin.battery}%</strong></div>
         <div class="waste-row"><div>⏱</div><div>Predicted full</div><strong>${predictionText(bin)}</strong></div>
-        <button class="update-button" onclick="simulateCollection(${bin.bin})">Simulate Collection</button>
+        ${canAction("collect") ? `<button class="update-button" onclick="simulateCollection(${bin.bin})">Simulate Collection</button>` : ""}
     </div>`;
 }
 function simulateCollection(binNumber) {
     const bin = bins.find(item => item.bin === binNumber);
-    if (!bin) return;
+    if (!canAction("collect") || !canSeeBin(bin)) { showToast("Collection is not permitted for this bin."); return; }
     bin.waste = { landfill: 0, recycling: 0, compost: 0 };
     bin.lastReading = new Date();
     recordBinUpdate(bin, "Collection recorded");
@@ -1253,7 +1410,7 @@ function renderBinsPage() {
     const search = (document.getElementById("binSearch")?.value || "").trim().toLowerCase();
     const filter = document.getElementById("binStatusFilter")?.value || "all";
     const zoneFilter = document.getElementById("binZoneFilter")?.value || "all";
-    let list = bins.filter(bin => bin.bin.toString().includes(search) || bin.description.toLowerCase().includes(search));
+    let list = visibleBins().filter(bin => bin.bin.toString().includes(search) || bin.description.toLowerCase().includes(search));
     list = list.filter(bin => zoneFilter === "all" || (zoneFilter === "unassigned"
         ? !getBinZone(bin.bin)
         : zoneKey(getBinZone(bin.bin) || {id:""}) === zoneFilter));
@@ -1276,13 +1433,38 @@ function renderBinsPage() {
             <td class="audit-cell"><strong>${escapeHtml(bin.lastAction || "No manual updates")}</strong>${bin.lastModifiedAt ? `${escapeHtml(bin.lastModifiedBy || "Unknown user")} · ${formatAuditTime(bin)}` : "—"}</td>
             <td>${bin.active ? "Active" : "Inactive"}</td>
             <td>
-                <button class="action-button" onclick="openEditBin(${bin.bin})">Edit</button>
-                <button class="action-button" onclick="openEditBin(${bin.bin}, true)">Relocate</button>
-                <button class="action-button ${bin.active ? "danger" : ""}" onclick="toggleBinActive(${bin.bin})">${bin.active ? "Deactivate" : "Activate"}</button>
+                ${canAction("edit") ? `<button class="action-button" onclick="openEditBin(${bin.bin})">Edit</button>` : ""}
+                ${canAction("relocate") ? `<button class="action-button" onclick="openEditBin(${bin.bin}, true)">Relocate</button>` : ""}
+                ${canAction("deactivate") ? `<button class="action-button ${bin.active ? "danger" : ""}" onclick="toggleBinActive(${bin.bin})">${bin.active ? "Deactivate" : "Activate"}</button>` : ""}
+                ${canAction("delete") ? `<button class="action-button danger" onclick="deleteBin(${bin.bin})">Delete</button>` : ""}
+                ${!["add","edit","relocate","deactivate","delete"].some(canAction) ? `<span class="muted-text">View only</span>` : ""}
             </td></tr>`;
     }).join("") || `<tr><td colspan="9">No bins match these filters.</td></tr>`;
 }
+function updateBinZoneSelect(bin) {
+    const picker = document.getElementById("binAssignZone");
+    const selectZones = allowedZones();
+    picker.innerHTML = (isAdmin() ? `<option value="">Unassigned</option>` : "") + selectZones.map(zone => `<option value="${zone.id}">${escapeHtml(zone.name)}</option>`).join("");
+    const currentZone = bin && getBinZone(bin.bin);
+    picker.value = currentZone && selectZones.some(zone => zone.id === currentZone.id)
+        ? currentZone.id : (isAdmin() ? "" : selectZones[0]?.id || "");
+    const zoneField = document.getElementById("binZoneField");
+    zoneField.classList.toggle("hidden", !isAdmin() && !selectZones.length);
+    picker.disabled = !isAdmin() && !selectZones.length;
+}
+function assignBinZone(binNumber, zoneId) {
+    if (!isAdmin() && !employeePermissions.zoneIds.includes(zoneId)) return;
+    zones.forEach(zone => { zone.binIds = zone.binIds.filter(id => id !== binNumber); });
+    const target = zones.find(zone => zone.id === zoneId);
+    if (target) target.binIds.push(binNumber);
+    saveZonesToStorage();
+}
 function openAddBin() {
+    if (!canAction("add")) return;
+    if (!isAdmin() && !allowedZones().length) { showToast("Your account has no assigned zones."); return; }
+    binFormAction = "add";
+    document.getElementById("binNumberInput").disabled = false;
+    updateBinZoneSelect(null);
     document.getElementById("binModalTitle").textContent = "Add Bin";
     document.getElementById("binForm").reset();
     document.getElementById("editingBinOriginal").value = "";
@@ -1302,7 +1484,10 @@ function updateBinAuditMeta(bin) {
 
 function openEditBin(binNumber, relocateOnly = false) {
     const bin = bins.find(item => item.bin === binNumber);
-    if (!bin) return;
+    binFormAction = relocateOnly ? "relocate" : "edit";
+    if (!canAction(binFormAction) || !canSeeBin(bin)) return;
+    document.getElementById("binNumberInput").disabled = relocateOnly;
+    updateBinZoneSelect(bin);
     document.getElementById("binModalTitle").textContent = relocateOnly ? `Relocate Bin ${bin.bin}` : `Edit Bin ${bin.bin}`;
     document.getElementById("editingBinOriginal").value = bin.bin;
     document.getElementById("binNumberInput").value = bin.bin;
@@ -1324,7 +1509,8 @@ function closeModalFromBackdrop(event) { if (event.target.id === "binModal") clo
 
 function getEditingBin() {
     const original = Number(document.getElementById("editingBinOriginal").value);
-    return bins.find(item => item.bin === original);
+    const bin = bins.find(item => item.bin === original);
+    return canAction("edit") && canSeeBin(bin) ? bin : null;
 }
 
 function updateEditSensorMaintenance(bin) {
@@ -1387,35 +1573,58 @@ function testEditingBinSensor() {
 }
 function saveBinForm(event) {
     event.preventDefault();
+    if (!canAction(binFormAction)) return;
     const original = document.getElementById("editingBinOriginal").value;
     const binNumber = Number(document.getElementById("binNumberInput").value);
     const description = document.getElementById("binLocationInput").value.trim();
     const lat = Number(document.getElementById("binLatInput").value);
     const lon = Number(document.getElementById("binLonInput").value);
+    const selectedZone = document.getElementById("binAssignZone").value;
+    if ((!isAdmin() && !employeePermissions.zoneIds.includes(selectedZone)) || (selectedZone && !zones.some(z => z.id === selectedZone))) {
+        showToast("Select a zone assigned to your account."); return;
+    }
     const conflict = bins.find(bin => bin.bin === binNumber && String(bin.bin) !== original);
     if (conflict) { showToast(`Bin ${binNumber} already exists.`); return; }
     if (original) {
         const bin = bins.find(item => item.bin === Number(original));
-        if (!bin) return;
+        if (!canSeeBin(bin)) return;
+        if (binFormAction === "relocate" && binNumber !== Number(original)) return;
         bin.bin = binNumber; bin.description = description; bin.lat = lat; bin.lon = lon;
         updateZoneBinNumber(original, binNumber);
+        assignBinZone(binNumber, selectedZone);
         recordBinUpdate(bin, "Bin details updated");
         showToast(`Bin ${binNumber} updated.`);
     } else {
         const newBin = { bin: binNumber, description, lat, lon, waste: {landfill:0,recycling:0,compost:0}, battery:100, lastReading:new Date(), active:true, fillRate:2.5, averageReadingIntervalMinutes:60, weeklyPickups:7 };
         recordBinUpdate(newBin, "Bin added");
         bins.push(newBin);
+        assignBinZone(binNumber, selectedZone);
         showToast(`Bin ${binNumber} added.`);
     }
     closeBinModal(); renderZoneControls(); refreshMapData(); renderAll(); renderBinsPage();
 }
 function toggleBinActive(binNumber) {
     const bin = bins.find(item => item.bin === binNumber);
-    if (!bin) return;
+    if (!canAction("deactivate") || !canSeeBin(bin)) return;
     bin.active = !bin.active;
     recordBinUpdate(bin, bin.active ? "Bin activated" : "Bin deactivated");
     refreshMapData(); renderAll(); renderBinsPage();
     showToast(`Bin ${bin.bin} ${bin.active ? "activated" : "deactivated"}.`);
+}
+
+function deleteBin(binNumber) {
+    const bin = bins.find(item => item.bin === binNumber);
+    if (!canAction("delete") || !canSeeBin(bin)) return;
+    if (!window.confirm(`Delete Bin ${binNumber} from this demo session?`)) return;
+    bins.splice(bins.indexOf(bin), 1);
+    zones.forEach(zone => { zone.binIds = zone.binIds.filter(id => id !== binNumber); });
+    saveZonesToStorage();
+    if (activePopup) { activePopup.remove(); activePopup = null; }
+    renderZoneControls();
+    refreshMapData();
+    renderAll();
+    renderBinsPage();
+    showToast(`Bin ${binNumber} removed from this demo session.`);
 }
 
 // ===============================
@@ -1448,6 +1657,26 @@ function buildDemoHistory() {
 }
 
 const demoFillHistory = buildDemoHistory();
+function getVisibleDemoHistory() {
+    if (isAdmin()) return demoFillHistory;
+    const scoped = activeBins();
+    const history = {};
+    for (const [month, dayCount, offset] of [["2026-09",30,0], ["2026-10",31,30]]) {
+        history[month] = Array.from({length:dayCount}, (_,idx) => {
+            if (!scoped.length) return null;
+            const t = idx + offset;
+            const row = {day:idx + 1};
+            for (const type of ["landfill","recycling","compost"]) {
+                const shift = type === "landfill" ? 0 : type === "recycling" ? 1.3 : 2.6;
+                row[type] = Math.round(scoped.reduce((sum,bin) =>
+                    sum + clampPercent(bin.waste[type] + 11*Math.sin(t*.34 + bin.bin*.21 + shift)
+                    + 5*Math.cos(t*.77 + bin.bin*.07 + shift)), 0) / scoped.length);
+            }
+            return row;
+        });
+    }
+    return history;
+}
 const demoHistoryMonths = {
     "2026-09": {label: "September 2026", short: "Sep"},
     "2026-10": {label: "October 2026", short: "Oct"}
@@ -1484,27 +1713,29 @@ function renderFillHistoryChart() {
     }
 
     const monthInfo = demoHistoryMonths[analyticsMonth];
+    const displayedHistory = getVisibleDemoHistory();
     let labels = [];
     let rows = [];
     let activeIndexes = [];
 
     if (analyticsRange === "month") {
-        rows = demoFillHistory[analyticsMonth];
-        labels = rows.map(row => String(row.day));
-        activeIndexes = rows.map((_, index) => index);
+        rows = displayedHistory[analyticsMonth];
+        labels = rows.map((row,idx) => String(idx + 1));
+        activeIndexes = rows.flatMap((row,index) => row ? [index] : []);
         if (rangeLabel) rangeLabel.textContent = monthInfo.label;
-        if (availabilityNote) availabilityNote.textContent = `Showing simulated daily average fill for all ${rows.length} days of ${monthInfo.label}. These are demo values, not stored sensor readings.`;
+        if (availabilityNote) availabilityNote.textContent = `Showing simulated ${isAdmin() ? "campus-wide" : "assigned-zone"} averages for ${monthInfo.label}. These are demo values, not stored sensor readings.${!activeBins().length ? " No bins are available for this account." : ""}`;
     } else {
         labels = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-        const monthlyAverages = [demoFillHistory["2026-09"], demoFillHistory["2026-10"]].map(days => ({
-            landfill: Math.round(days.reduce((sum, row) => sum + row.landfill, 0) / days.length),
-            recycling: Math.round(days.reduce((sum, row) => sum + row.recycling, 0) / days.length),
-            compost: Math.round(days.reduce((sum, row) => sum + row.compost, 0) / days.length)
-        }));
+        const monthlyAverages = [displayedHistory["2026-09"], displayedHistory["2026-10"]].map(days => {
+            const available = days.filter(Boolean);
+            if (!available.length) return null;
+            return Object.fromEntries(["landfill","recycling","compost"].map(type =>
+                [type, Math.round(available.reduce((sum, row) => sum + row[type], 0) / available.length)]));
+        });
         rows = labels.map((_, index) => index === 8 ? monthlyAverages[0] : index === 9 ? monthlyAverages[1] : null);
-        activeIndexes = [8, 9];
+        activeIndexes = [8,9].filter(index => rows[index]);
         if (rangeLabel) rangeLabel.textContent = "2026";
-        if (availabilityNote) availabilityNote.textContent = "September and October show simulated monthly averages. Other months have no demo history.";
+        if (availabilityNote) availabilityNote.textContent = `September and October show simulated ${isAdmin() ? "campus-wide" : "assigned-zone"} monthly averages. Other months have no demo history.`;
     }
 
     const width = 1000;
@@ -1588,8 +1819,9 @@ function renderAnalytics() {
     renderFillHistoryChart();
 }
 function exportData() {
+    if (!canPage("analyticsPage")) return;
     const header = ["bin","location","latitude","longitude","landfill_pct","recycling_pct","compost_pct","highest_fill_pct","status","battery_pct","last_reading","last_modified_at","last_modified_by","last_action","avg_reading_interval_min","active","missed_expected_reading"];
-    const rows = bins.map(bin => [bin.bin, bin.description, bin.lat, bin.lon, bin.waste.landfill, bin.waste.recycling, bin.waste.compost, getHighestFill(bin), getWasteStatus(bin), bin.battery, bin.lastReading.toISOString(), bin.lastModifiedAt ? new Date(bin.lastModifiedAt).toISOString() : "", bin.lastModifiedBy || "", bin.lastAction || "", bin.averageReadingIntervalMinutes, bin.active, hasMissedReading(bin)]);
+    const rows = visibleBins().map(bin => [bin.bin, bin.description, bin.lat, bin.lon, bin.waste.landfill, bin.waste.recycling, bin.waste.compost, getHighestFill(bin), getWasteStatus(bin), bin.battery, bin.lastReading.toISOString(), bin.lastModifiedAt ? new Date(bin.lastModifiedAt).toISOString() : "", bin.lastModifiedBy || "", bin.lastAction || "", bin.averageReadingIntervalMinutes, bin.active, hasMissedReading(bin)]);
     const csv = [header, ...rows].map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(",")).join("\n");
     const blob = new Blob([csv], {type: "text/csv;charset=utf-8;"});
     const url = URL.createObjectURL(blob);
@@ -1614,6 +1846,10 @@ function urlBase64ToUint8Array(base64String) {
 
 async function enableBrowserNotifications() {
     const status = document.getElementById("pushStatus");
+    if (!isAdmin()) {
+        status.textContent = "Employee push subscriptions require backend zone filtering. Use this page for scoped demo alerts.";
+        return;
+    }
 
     if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
         status.textContent = "This browser does not support push notifications.";
@@ -1682,12 +1918,15 @@ function saveNotificationSettings() {
     const email = document.getElementById("emailNotifications").checked;
     const text = document.getElementById("textNotifications").checked;
     const prediction = document.getElementById("predictionNotifications").checked;
-    localStorage.setItem("csusNotificationPreferences", JSON.stringify({email, text, prediction}));
+    localStorage.setItem(`csusNotificationPreferences:${currentUser?.email}`, JSON.stringify({email, text, prediction}));
     showToast("Notification preferences saved locally. Backend delivery is not connected yet.");
 }
 function loadNotificationSettings() {
+    document.getElementById("emailNotifications").checked = true;
+    document.getElementById("textNotifications").checked = false;
+    document.getElementById("predictionNotifications").checked = true;
     try {
-        const saved = JSON.parse(localStorage.getItem("csusNotificationPreferences"));
+        const saved = JSON.parse(localStorage.getItem(`csusNotificationPreferences:${currentUser?.email}`));
         if (!saved) return;
         document.getElementById("emailNotifications").checked = !!saved.email;
         document.getElementById("textNotifications").checked = !!saved.text;
@@ -1709,9 +1948,9 @@ function showToast(message) {
 function renderAll() { renderOverview(); renderAnalytics(); renderAlerts(); }
 
 document.addEventListener("DOMContentLoaded", () => {
+    loadEmployeePermissions();
     loadDemoSession();
     loadNotificationSettings();
     loadZonesFromStorage();
-    renderAll();
-    renderBinsPage();
+    refreshAccountViews();
 });
