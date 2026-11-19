@@ -1,11 +1,13 @@
 services:
   app:
     container_name: csusBMS
-    image: alpine:3.24.2
+    image: alpine:3.24.4
+    platform: linux/amd64
     entrypoint: ["/bin/sh", "/tmp/setup.sh"]
+    depends_on:
+      database-provision:
+        condition: service_completed_successfully
     environment:
-      BMS_DB_PASSWORD: "${BMS_DB_PASSWORD}"
-      DB_USERS: "${DB_USERS}"
       PGDATA: "${PGDATA:-/var/lib/pgsql/data}"
       # uncomment to skip mirror ranking
       MIRROR_OVERRIDE: "http://mirror.leaseweb.com/alpine/"
@@ -15,10 +17,13 @@ services:
       # HTTP/S Ports
       - "80:80/tcp"
       - "443:443/tcp"
+      - "8080:8080/tcp"
     volumes:
       # for any temporary things
-      - './helpers:/helpers:ro'
       - './setup.sh:/tmp/setup.sh:ro'
+      - './dist:/dist:ro'
+      - 'backend-secrets:/run/backend-secrets:ro'
+      - './certs:/run/local-certs:ro'
       # postgres config and database persistance
       - 'postgresSQL:${PGDATA:-/var/lib/pgsql/data}'
       # lighttpd config and website
@@ -27,22 +32,64 @@ services:
       # uncoment to enable apk cache
       - './apk_cache:/var/cache/apk'
     restart: unless-stopped
-  backend:
-    build: ./backend
-    network_mode: "service:app"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h /run/postgresql -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+  backend-build:
+    image: debian:trixie-slim
+    platform: linux/amd64
+    entrypoint: ["/bin/dash", "/build/build-native.sh"]
+    volumes:
+      - './bin-backend:/source:ro'
+      - './scripts/build-native.sh:/build/build-native.sh:ro'
+      - './dist:/dist'
+      - 'maven-cache:/root/.m2'
+      # uncomment to enable download cache
+      - './download_cache:/var/cache/downloads'
+      # uncomment to enable apt cache
+      - './apt_cache:/var/cache/apt'
+    restart: "no"
+  database-provision:
+    image: debian:trixie-slim
+    platform: linux/amd64
+    entrypoint: ["/bin/dash", "/build/provision-db.sh"]
+    env_file:
+      - ./config/database.env
     environment:
-      DB_URL: jdbc:postgresql://127.0.0.1:5432/csus_bms
-      DB_USERNAME: csus_bms_api
-      DB_PASSWORD: "${BMS_DB_PASSWORD}"
-      SERVER_ADDRESS: 127.0.0.1
-      VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY}"
-      VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY}"
-      VAPID_SUBJECT: "${VAPID_SUBJECT:-mailto:admin@example.com}"
-      MAIL_USERNAME: "${MAIL_USERNAME}"
-      MAIL_PASSWORD: "${MAIL_PASSWORD}"
-      MAIL_TO: "${MAIL_TO}"
+      PGDATA: "${PGDATA:-/var/lib/pgsql/data}"
+      # uncomment ONLY FOR LOCAL DEVELOPMENT
+      GEN_LOCAL_CERT: "true"
+      # uncomment for demo mode, generate random data for a year
+      DEMO: "true"
     depends_on:
-      - app
-    restart: unless-stopped
+      backend-build:
+        condition: service_completed_successfully
+    volumes:
+      - './scripts/provision-db.sh:/build/provision-db.sh:ro'
+      - './scripts/schema.sql:/build/schema.sql:ro'
+      - './config/database-users.json:/config/database-users.json:ro'
+      - './config/bins.json:/config/bins.json:ro'
+      - 'postgresSQL:${PGDATA:-/var/lib/pgsql/data}'
+      - 'backend-secrets:/run/backend-secrets'
+      - './certs:/certs'
+      # uncomment to enable apt cache
+      - './apt_cache:/var/cache/apt'
+    restart: "no"
+  database-test:
+    profiles: ["test"]
+    image: alpine:3.24.4
+    platform: linux/amd64
+    network_mode: "service:app"
+    entrypoint: ["/bin/sh", "/tests/database-test.sh"]
+    volumes:
+      - './tests:/tests:ro'
+      - './:/output'
+      - 'backend-secrets:/run/backend-secrets:ro'
+    restart: "no"
 volumes:
   postgresSQL:
+  maven-cache:
+  backend-secrets:

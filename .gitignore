@@ -1,3 +1,11 @@
 .env
+config/*.env
 apk_cache/*
+apt_cache/*
+download_cache/*
 .idea
+dist/
+certs/*
+!certs/.gitkeep
+/database-test-output.txt
+/database-test-output.txt.tmp

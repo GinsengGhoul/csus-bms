@@ -1,0 +1,48 @@
+{
+  "users": [
+    {
+      "password": "administrator",
+      "type": "administrator",
+      "contact": {
+        "firstName": "Administrator",
+        "lastName": "Administrator",
+        "nickname": "administrator",
+        "email": "administrator@csus.com",
+        "phone": "2484345508"
+      }
+    },
+    {
+      "password": "employee",
+      "type": "employee",
+      "contact": {
+        "firstName": "Employee",
+        "lastName": "Employee",
+        "nickname": "employee",
+        "email": "employee@csus.com",
+        "phone": "19828675309"
+      }
+    },
+    {
+      "password": "john",
+      "type": "employee",
+      "contact": {
+        "firstName": "John",
+        "lastName": "Doe",
+        "nickname": "Johnny",
+        "email": "john.doe@csus.edu",
+        "phone": "155555510101"
+      }
+    },
+    {
+      "password": "jane",
+      "type": "employee",
+      "contact": {
+        "firstName": "Jane",
+        "lastName": "Doe",
+        "email": "jane.doe@csus.edu",
+        "phone": "155555510100",
+        "phone2": "ext999"
+      }
+    }
+  ]
+}
