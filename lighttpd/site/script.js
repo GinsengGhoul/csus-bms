@@ -1,214 +1,9 @@
-// ===============================
-// PRESENTATION-ONLY ACCOUNTS + LOCAL PERMISSIONS
-// Not secure authentication; the backend must enforce permissions in production.
-// ===============================
-const DEMO_ACCOUNTS = {
-    "admin@csus.edu": {password: "123", role: "admin"},
-    "employee1@csus.edu": {password: "123", role: "employee"}
-};
-const EMPLOYEE_PERMISSIONS_KEY = "csusEmployeePermissionsV1";
-const EMPLOYEE_DEFAULTS = {
-    pages: {overviewPage:true, mapPage:true, binsPage:true, analyticsPage:true, alertsPage:true},
-    actions: {collect:false, add:false, edit:false, relocate:false, deactivate:false, delete:false},
-    zoneIds: []
-};
-let employeePermissions = JSON.parse(JSON.stringify(EMPLOYEE_DEFAULTS));
-let currentUser = null;
-let binFormAction = "add";
-
-function isAdmin() { return currentUser?.role === "admin"; }
-function canPage(page) {
-    if (!currentUser || !["overviewPage", "mapPage", "binsPage", "analyticsPage", "alertsPage", "permissionsPage"].includes(page)) return false;
-    if (isAdmin()) return true;
-    if (page === "permissionsPage") return false;
-    return employeePermissions.pages[page] === true;
-}
-function canAction(action) {
-    if (!currentUser || !["collect", "add", "edit", "relocate", "deactivate", "delete"].includes(action)) return false;
-    if (isAdmin()) return true;
-    const page = action === "collect" ? "mapPage" : "binsPage";
-    return canPage(page) && employeePermissions.actions[action] === true;
-}
-function allowedZones() {
-    return isAdmin() ? zones : zones.filter(zone => employeePermissions.zoneIds.includes(zone.id));
-}
-function canSeeBin(bin) {
-    if (!bin || !currentUser) return false;
-    if (isAdmin()) return true;
-    const zone = getBinZone(bin.bin);
-    return !!zone && employeePermissions.zoneIds.includes(zone.id);
-}
-function visibleBins() { return bins.filter(canSeeBin); }
-function loadEmployeePermissions() {
-    try {
-        const saved = JSON.parse(localStorage.getItem(EMPLOYEE_PERMISSIONS_KEY) || "null");
-        if (saved && typeof saved === "object") {
-            for (const key of Object.keys(EMPLOYEE_DEFAULTS.pages)) {
-                if (typeof saved.pages?.[key] === "boolean") employeePermissions.pages[key] = saved.pages[key];
-            }
-            for (const key of Object.keys(EMPLOYEE_DEFAULTS.actions)) {
-                if (typeof saved.actions?.[key] === "boolean") employeePermissions.actions[key] = saved.actions[key];
-            }
-            if (Array.isArray(saved.zoneIds)) employeePermissions.zoneIds = saved.zoneIds.filter(id => typeof id === "string");
-        }
-    } catch (_) { /* Keep demo defaults. */ }
-}
-function saveEmployeePermissions() {
-    try { localStorage.setItem(EMPLOYEE_PERMISSIONS_KEY, JSON.stringify(employeePermissions)); }
-    catch (_) { showToast("Changes are active for this session but browser storage is unavailable."); }
-    renderPermissionsPage();
-}
-function setEmployeePagePermission(page, enabled) {
-    if (!isAdmin() || !(page in EMPLOYEE_DEFAULTS.pages)) return;
-    employeePermissions.pages[page] = enabled;
-    saveEmployeePermissions();
-}
-function setEmployeeActionPermission(action, enabled) {
-    if (!isAdmin() || !(action in EMPLOYEE_DEFAULTS.actions)) return;
-    employeePermissions.actions[action] = enabled;
-    saveEmployeePermissions();
-}
-function setEmployeeZonePermission(zoneId, enabled) {
-    if (!isAdmin() || !zones.some(zone => zone.id === zoneId)) return;
-    const ids = new Set(employeePermissions.zoneIds);
-    if (enabled) ids.add(zoneId); else ids.delete(zoneId);
-    employeePermissions.zoneIds = [...ids];
-    saveEmployeePermissions();
-}
-function renderPermissionsPage() {
-    if (!isAdmin()) return;
-    const list = document.getElementById("permissionsList");
-    const options = [
-        {page:"overviewPage", label:"Overview", actions:[]},
-        {page:"mapPage", label:"Map", actions:[["collect", "Allow collection"]]},
-        {page:"binsPage", label:"Bins", actions:[["add", "Add bin"], ["edit", "Edit / maintain bin"], ["relocate", "Relocate bin"], ["deactivate", "Deactivate / activate bin"], ["delete", "Delete bin"]]},
-        {page:"analyticsPage", label:"Analytics", actions:[]},
-        {page:"alertsPage", label:"Alerts", actions:[]}
-    ];
-    if (list) list.innerHTML = options.map(({page,label,actions}) => `
-        <div class="permission-card">
-            <label class="permission-row"><span>${label}</span><input type="checkbox" ${employeePermissions.pages[page] ? "checked" : ""} onchange="setEmployeePagePermission('${page}',this.checked)"></label>
-            ${actions.length ? `<div class="permission-sublist" aria-label="${label} actions">${actions.map(([action,name]) => `
-                <label class="permission-row"><span>${name}</span><input type="checkbox" ${employeePermissions.actions[action] ? "checked" : ""} ${!employeePermissions.pages[page] ? "disabled" : ""} onchange="setEmployeeActionPermission('${action}',this.checked)"></label>`).join("")}</div>` : ""}
-        </div>`).join("");
-    const zoneList = document.getElementById("employeeZonePermissions");
-    if (zoneList) zoneList.innerHTML = zones.length ? zones.map(zone => `
-        <label class="permission-zone-option"><span><i class="zone-color-dot" style="background:${zone.color}"></i>${escapeHtml(zone.name)} <small>(${zone.binIds.length} bins)</small></span>
-        <input type="checkbox" ${employeePermissions.zoneIds.includes(zone.id) ? "checked" : ""} onchange="setEmployeeZonePermission('${zone.id}',this.checked)"></label>`).join("") : `<p class="zone-empty-note">No zones created yet. Go to Map → Manage Zones first.</p>`;
-}
-function applyRoleUI() {
-    const userLabel = document.getElementById("currentUserEmail");
-    const roleLabel = document.getElementById("currentUserRole");
-    if (userLabel) userLabel.textContent = currentUser?.email || "Not signed in";
-    if (roleLabel) roleLabel.textContent = isAdmin() ? "Demo administrator · Full access" : "Demo employee · Assigned zones only";
-    document.getElementById("loginScreen")?.classList.toggle("hidden", !!currentUser);
-    document.body.classList.toggle("auth-locked", !currentUser);
-    document.querySelectorAll(".nav-link[data-page]").forEach(link => {
-        link.classList.toggle("hidden", !canPage(link.dataset.page));
-    });
-    document.getElementById("zoneAdminCard")?.classList.toggle("hidden", !isAdmin());
-    document.getElementById("addBinButton")?.classList.toggle("hidden", !canAction("add"));
-    const note = document.getElementById("viewScopeNote");
-    if (note) note.textContent = isAdmin() ? "All campus bins · All zones" : employeePermissions.zoneIds.length
-        ? `Your assigned zones: ${allowedZones().map(z => z.name).join(", ") || "None available"}`
-        : "No zones assigned yet. Ask an administrator to assign a zone in Permissions.";
-}
-function refreshAccountViews() {
-    zoneVisibilityAll = true;
-    visibleZoneKeys.clear();
-    if (activePopup) { activePopup.remove(); activePopup = null; }
-    if (zoneDraft) cancelZoneEditing();
-    applyRoleUI();
-    renderZoneControls();
-    renderPermissionsPage();
-    renderAll();
-    renderBinsPage();
-    refreshMapData();
-    const first = [...document.querySelectorAll(".nav-link[data-page]")]
-        .find(link => canPage(link.dataset.page))?.dataset.page;
-    const activePage = document.querySelector(".page:not(.hidden)")?.id;
-    document.querySelectorAll(".page").forEach(page => {
-        if (!canPage(page.id)) page.classList.add("hidden");
-    });
-    const noAccess = document.getElementById("noAccessPage");
-    if (noAccess) noAccess.classList.toggle("hidden", !!first || !currentUser);
-    if (currentUser && first) showPage(canPage(activePage) ? activePage : first);
-    if (map && map.getSource("bins")) {
-        const bounds = new maplibregl.LngLatBounds();
-        activeBins().forEach(bin => bounds.extend([bin.lon, bin.lat]));
-        if (!bounds.isEmpty()) map.fitBounds(bounds, {padding:60, maxZoom:17, duration:0});
-    }
-}
-function setAuthenticatedUser(user) {
-    currentUser = user;
-    applyRoleUI();
-}
-function handleLogin(event) {
-    event.preventDefault();
-    const email = document.getElementById("loginEmail").value.trim().toLowerCase();
-    const password = document.getElementById("loginPassword").value;
-    const account = DEMO_ACCOUNTS[email];
-    if (!account || account.password !== password) {
-        document.getElementById("loginError")?.classList.remove("hidden");
-        return;
-    }
-    const user = {email, role: account.role};
-    sessionStorage.setItem("csusDemoUser", JSON.stringify({email}));
-    document.getElementById("loginError")?.classList.add("hidden");
-    document.getElementById("loginPassword").value = "";
-    setAuthenticatedUser(user);
-    loadNotificationSettings();
-    refreshAccountViews();
-}
-function logoutUser() {
-    sessionStorage.removeItem("csusDemoUser");
-    setAuthenticatedUser(null);
-    document.getElementById("loginPassword").value = "";
-    document.getElementById("loginEmail").value = "admin@csus.edu";
-    document.getElementById("loginError")?.classList.add("hidden");
-    if (activePopup) { activePopup.remove(); activePopup = null; }
-    document.getElementById("binModal")?.classList.add("hidden");
-    document.getElementById("zoneNameModal")?.classList.add("hidden");
-    if (zoneDraft) cancelZoneEditing();
-    refreshMapData();
-}
-function loadDemoSession() {
-    try {
-        const saved = JSON.parse(sessionStorage.getItem("csusDemoUser"));
-        const account = DEMO_ACCOUNTS[saved?.email];
-        if (account) { setAuthenticatedUser({email:saved.email, role:account.role}); return; }
-    } catch (_) {}
-    setAuthenticatedUser(null);
-    document.getElementById("loginEmail").value = "admin@csus.edu";
-}
-
-function recordBinUpdate(bin, action) {
-    if (!bin) return;
-    bin.lastModifiedAt = new Date();
-    bin.lastModifiedBy = currentUser?.email || "System";
-    bin.lastAction = action;
-}
-
-function formatAuditTime(bin) {
-    if (!bin?.lastModifiedAt) return "No manual updates yet";
-    const when = bin.lastModifiedAt instanceof Date ? bin.lastModifiedAt : new Date(bin.lastModifiedAt);
-    return when.toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
-}
-
-function auditText(bin) {
-    if (!bin?.lastModifiedAt) return "No manual updates yet";
-    return `${bin.lastAction || "Updated"} · ${bin.lastModifiedBy || "Unknown user"} · ${formatAuditTime(bin)}`;
-}
-
-// ===============================
-// NAVIGATION
-// ===============================
 function toggleMenu() {
     document.getElementById("sidebar").classList.toggle("open");
 }
-
 function showPage(pageId) {
     if (!canPage(pageId)) return;
+    if (pageId !== "mapPage") clearMapBinFocus();
     document.getElementById("noAccessPage")?.classList.add("hidden");
     document.querySelectorAll(".page").forEach(page => page.classList.add("hidden"));
     const target = document.getElementById(pageId);
@@ -224,768 +19,17 @@ function showPage(pageId) {
     document.getElementById("sidebar").classList.remove("open");
 
     if (pageId === "mapPage") {
-        if (!mapInitialized) initializeMap();
+        if (!mapInitialized) { if (typeof maplibregl === "undefined") { showToast("Map library unavailable. Check internet access."); return; } initializeMap(); }
         setTimeout(() => map && map.resize(), 100);
     }
     if (pageId === "binsPage") renderBinsPage();
-    if (pageId === "analyticsPage") renderAnalytics();
+    if (pageId === "tasksPage") renderTasks();
+    if (pageId !== "mapPage" && mapSelectMode) { endMapSelect(); updateTaskControls(); }
+    if (pageId !== "mapPage" && zoneDraft) cancelZoneEditing();
+    if (pageId === "analyticsPage") { renderAnalytics(); loadHistory(); }
     if (pageId === "alertsPage") renderAlerts();
-    if (pageId === "permissionsPage") renderPermissionsPage();
+    if (pageId === "permissionsPage") loadUsers();
 }
-
-// Compatibility wrappers from the previous version.
-function showHome() { showPage("overviewPage"); }
-function showMap() { showPage("mapPage"); }
-function showDashboard() { showPage("overviewPage"); }
-
-// ===============================
-// BIN LOCATIONS
-// ===============================
-const bins = [{"bin": 2, "description": "Modoc Hall Back Door", "lat": 38.55323, "lon": -121.419},
-    {"bin": 3, "description": "Test Bin", "lat": 38.55378, "lon": -121.42},
-    {"bin": 4, "description": "Modoc Hall back patio", "lat": 38.55336, "lon": -121.419},
-    {"bin": 5, "description": "Test", "lat": 38.55376, "lon": -121.419},
-    {"bin": 6, "description": "No location description provided", "lat": 38.5528, "lon": -121.42},
-    {"bin": 7, "description": "In front of doorway of Modoc Hall", "lat": 38.55296, "lon": -121.419},
-    {
-        "bin": 8,
-        "description": "Behind the welcome center and near the parking structure 5.",
-        "lat": 38.56471,
-        "lon": -121.428
-    },
-    {"bin": 9, "description": "Near Utaps entrance and near parking structure 5.", "lat": 38.56447, "lon": -121.428},
-    {"bin": 10, "description": "Infront of welcome center", "lat": 38.56448, "lon": -121.428},
-    {"bin": 11, "description": "outside of parking structure 5.", "lat": 38.56428, "lon": -121.427},
-    {"bin": 12, "description": "near parking lot near parking structure 5.", "lat": 38.56424, "lon": -121.427},
-    {"bin": 13, "description": "Infront of athletic center", "lat": 38.56341, "lon": -121.428},
-    {"bin": 14, "description": "in between two trees .", "lat": 38.56481, "lon": -121.429},
-    {"bin": 15, "description": "Near apothecary garden", "lat": 38.56507, "lon": -121.428},
-    {"bin": 16, "description": "On the side of Facilities main entrance.", "lat": 38.56344, "lon": -121.43},
-    {"bin": 17, "description": "Near IM fields, and behind yosemite hall.", "lat": 38.5627, "lon": -121.428},
-    {
-        "bin": 18,
-        "description": "Near IM fields more near yosemite and rockclimbing wall.",
-        "lat": 38.56189,
-        "lon": -121.427
-    },
-    {"bin": 19, "description": "Near elevator near solano hall.", "lat": 38.56195, "lon": -121.426},
-    {"bin": 20, "description": "Near tennis courts and near some bunches.", "lat": 38.56126, "lon": -121.427},
-    {"bin": 21, "description": "Infront of Yosemite hall nad near benches", "lat": 38.56288, "lon": -121.427},
-    {"bin": 22, "description": "Infront of yosemite hall, best solanao halls stairs", "lat": 38.5623, "lon": -121.427},
-    {"bin": 23, "description": "Located near west corner of sacramento hall", "lat": 38.56334, "lon": -121.427},
-    {"bin": 24, "description": "Located near front door of sacramento hall", "lat": 38.56372, "lon": -121.426},
-    {"bin": 25, "description": "Located between Sacramento hall and Lasen hall", "lat": 38.56327, "lon": -121.426},
-    {"bin": 26, "description": "Located near main quad", "lat": 38.56324, "lon": -121.426},
-    {"bin": 27, "description": "Located near sacramento hall going towards bus stop", "lat": 38.56391, "lon": -121.426},
-    {"bin": 28, "description": "Located infront of bus stops near dorms", "lat": 38.56445, "lon": -121.426},
-    {"bin": 29, "description": "Near hornet sign and bus stop", "lat": 38.56422, "lon": -121.426},
-    {"bin": 30, "description": "North Main quad near bus stop", "lat": 38.56406, "lon": -121.425},
-    {"bin": 31, "description": "north main quad near bus stop", "lat": 38.56383, "lon": -121.425},
-    {"bin": 32, "description": "East main quad near shasta hall", "lat": 38.56417, "lon": -121.425},
-    {"bin": 33, "description": "East main quad near riverfront center", "lat": 38.56378, "lon": -121.424},
-    {"bin": 34, "description": "East of main quad near riverfront", "lat": 38.56349, "lon": -121.424},
-    {"bin": 35, "description": "Near riverfront and mendocino hall", "lat": 38.56309, "lon": -121.424},
-    {"bin": 36, "description": "located near entrance of lassen hall", "lat": 38.56287, "lon": -121.426},
-    {"bin": 37, "description": "located behind lasssen and kaderma hall", "lat": 38.56242, "lon": -121.426},
-    {"bin": 38, "description": "Located between lassen, kadema and java city", "lat": 38.56255, "lon": -121.425},
-    {"bin": 39, "description": "located outside java city", "lat": 38.56286, "lon": -121.425},
-    {"bin": 40, "description": "Located infront of douglas hall", "lat": 38.56275, "lon": -121.425},
-    {"bin": 41, "description": "infront of shasta hall", "lat": 38.56432, "lon": -121.424},
-    {"bin": 42, "description": "located behind shasta and near riverfront", "lat": 38.5641, "lon": -121.424},
-    {"bin": 43, "description": "near state university drive and parking lot 3", "lat": 38.56407, "lon": -121.423},
-    {"bin": 44, "description": "located between shasta and riverfront", "lat": 38.564, "lon": -121.424},
-    {"bin": 45, "description": "across parking lot 2 and behind del norte hall", "lat": 38.56361, "lon": -121.423},
-    {
-        "bin": 46,
-        "description": "located near parking lot 2, near del norte hall sign and near atms",
-        "lat": 38.56317,
-        "lon": -121.423
-    },
-    {"bin": 47, "description": "located near del norte hr entrance.", "lat": 38.56311, "lon": -121.424},
-    {
-        "bin": 48,
-        "description": "located near starbucks and riverfront entrance",
-        "lat": 38.56323,
-        "lon": -121.424
-    }, {
-        "bin": 49,
-        "description": "located near sitting area outside of starbucks and riverfront",
-        "lat": 38.56321,
-        "lon": -121.424
-    }, {
-        "bin": 50,
-        "description": "located near back entrance near seating area near riverfront",
-        "lat": 38.5629,
-        "lon": -121.424
-    }, {
-        "bin": 51,
-        "description": "located near main entrance of mendocino hall",
-        "lat": 38.56259,
-        "lon": -121.423
-    }, {
-        "bin": 52,
-        "description": "located near north side entrance of sequoia hall",
-        "lat": 38.56238,
-        "lon": -121.423
-    }, {
-        "bin": 53,
-        "description": "located near benches, west of sequoia hall",
-        "lat": 38.56231,
-        "lon": -121.423
-    }, {"bin": 54, "description": "near main entrance of sequoia hall", "lat": 38.56215, "lon": -121.423}, {
-        "bin": 55,
-        "description": "near south end of sequoia hall",
-        "lat": 38.56162,
-        "lon": -121.423
-    }, {"bin": 56, "description": "east of sequoia near entrance", "lat": 38.56217, "lon": -121.422}, {
-        "bin": 57,
-        "description": "between placer and mendocino hall",
-        "lat": 38.56233,
-        "lon": -121.423
-    }, {"bin": 58, "description": "near calaveras and douglass hall", "lat": 38.56255, "lon": -121.424}, {
-        "bin": 59,
-        "description": "near douglass hall and benched",
-        "lat": 38.56242,
-        "lon": -121.425
-    }, {"bin": 60, "description": "infront of douglass hall", "lat": 38.5623, "lon": -121.425}, {
-        "bin": 61,
-        "description": "located outside of kadema hall",
-        "lat": 38.56221,
-        "lon": -121.425
-    }, {
-        "bin": 62,
-        "description": "near sitting areas infront of mariposa hall",
-        "lat": 38.56176,
-        "lon": -121.425
-    }, {"bin": 63, "description": "near sitting area near alpine hall", "lat": 38.56195, "lon": -121.424}, {
-        "bin": 64,
-        "description": "near sitting area near alpine and placer hall",
-        "lat": 38.56194,
-        "lon": -121.424
-    }, {
-        "bin": 65,
-        "description": "near sitting area of brighton and alpine hall",
-        "lat": 38.5615,
-        "lon": -121.424
-    }, {"bin": 66, "description": "infront of alpine hall", "lat": 38.56153, "lon": -121.425}, {
-        "bin": 67,
-        "description": "located between mariposa and eurka hall",
-        "lat": 38.56164,
-        "lon": -121.425
-    }, {"bin": 68, "description": "infront of brighton hall", "lat": 38.56119, "lon": -121.425}, {
-        "bin": 69,
-        "description": "near brighton hall sign",
-        "lat": 38.56116,
-        "lon": -121.424
-    }, {
-        "bin": 70,
-        "description": "located near brighton hall and humboldt",
-        "lat": 38.56125,
-        "lon": -121.423
-    }, {"bin": 71, "description": "infront of brighton hall", "lat": 38.56145, "lon": -121.424}, {
-        "bin": 72,
-        "description": "near moraga and sinclair rd near eureka hall",
-        "lat": 38.56078,
-        "lon": -121.425
-    }, {
-        "bin": 73,
-        "description": "located near tenías courts and parking structure 1",
-        "lat": 38.56047,
-        "lon": -121.426
-    }, {
-        "bin": 74,
-        "description": "near softball stadium, near college town drive and bus stop.",
-        "lat": 38.55988,
-        "lon": -121.428
-    }, {"bin": 75, "description": "near elevators of solano", "lat": 38.56182, "lon": -121.426}, {
-        "bin": 76,
-        "description": "Located across of eurka hall and near library quad",
-        "lat": 38.56066,
-        "lon": -121.425
-    }, {"bin": 77, "description": "located infront of Capistrano hall", "lat": 38.56018, "lon": -121.426}, {
-        "bin": 78,
-        "description": "located between parking structure 1 and capistrano hall",
-        "lat": 38.5599,
-        "lon": -121.426
-    }, {"bin": 79, "description": "located behind saigon bay express pho", "lat": 38.5603, "lon": -121.425}, {
-        "bin": 80,
-        "description": "located infront of saigon bay express pho",
-        "lat": 38.56016,
-        "lon": -121.425
-    }, {
-        "bin": 81,
-        "description": "west of library and near amador hall.",
-        "lat": 38.55974,
-        "lon": -121.424
-    }, {
-        "bin": 82,
-        "description": "near sitting area near saigon bay express pho",
-        "lat": 38.55965,
-        "lon": -121.425
-    }, {"bin": 83, "description": "near capistrano hall", "lat": 38.55975, "lon": -121.425}, {
-        "bin": 84,
-        "description": "near library quad",
-        "lat": 38.56027,
-        "lon": -121.424
-    }, {"bin": 85, "description": "near libray entrance", "lat": 38.5602, "lon": -121.424}, {
-        "bin": 86,
-        "description": "near library entrance",
-        "lat": 38.56017,
-        "lon": -121.424
-    }, {
-        "bin": 87,
-        "description": "near wileety and infront of library entrance",
-        "lat": 38.56021,
-        "lon": -121.424
-    }, {"bin": 88, "description": "near library and union", "lat": 38.56043, "lon": -121.424}, {
-        "bin": 89,
-        "description": "near tschannen and library",
-        "lat": 38.56042,
-        "lon": -121.424
-    }, {"bin": 90, "description": "near library quad going to grass area", "lat": 38.5605, "lon": -121.424}, {
-        "bin": 91,
-        "description": "near library quad and grass area",
-        "lat": 38.56049,
-        "lon": -121.424
-    }, {"bin": 92, "description": "neat tschannen", "lat": 38.56072, "lon": -121.424}, {
-        "bin": 93,
-        "description": "located near stairs near guy west bridge",
-        "lat": 38.56147,
-        "lon": -121.422
-    }, {
-        "bin": 94,
-        "description": "up the stairs going to guy west bridge between two benches",
-        "lat": 38.56159,
-        "lon": -121.422
-    }, {
-        "bin": 95,
-        "description": "located near riverside hall and tschannen",
-        "lat": 38.56074,
-        "lon": -121.422
-    }, {"bin": 96, "description": "infront of riverside hall", "lat": 38.56103, "lon": -121.422}, {
-        "bin": 97,
-        "description": "behind tschannen and state university drive",
-        "lat": 38.56089,
-        "lon": -121.421
-    }, {"bin": 98, "description": "near stairs outside of tschannen", "lat": 38.56057, "lon": -121.422}, {
-        "bin": 99,
-        "description": "located infront it tschannen",
-        "lat": 38.56059,
-        "lon": -121.421
-    }, {
-        "bin": 100,
-        "description": "near parking near university store, and tschannen",
-        "lat": 38.5603,
-        "lon": -121.421
-    }, {
-        "bin": 101,
-        "description": "near parking near university’s store and tschannen",
-        "lat": 38.56021,
-        "lon": -121.421
-    }, {
-        "bin": 102,
-        "description": "near tschannen and university store",
-        "lat": 38.56041,
-        "lon": -121.421
-    }, {
-        "bin": 103,
-        "description": "located on 2nd floor near entrance of tschannen",
-        "lat": 38.56061,
-        "lon": -121.421
-    }, {
-        "bin": 104,
-        "description": "near hornet express bus stop near state university drive",
-        "lat": 38.5602,
-        "lon": -121.42
-    }, {"bin": 105, "description": "infront of hornet book store", "lat": 38.55983, "lon": -121.421}, {
-        "bin": 106,
-        "description": "near subway and hornet book store",
-        "lat": 38.55977,
-        "lon": -121.421
-    }, {
-        "bin": 107,
-        "description": "located in between bookstore and union",
-        "lat": 38.55965,
-        "lon": -121.421
-    }, {"bin": 108, "description": "near tschannen and union", "lat": 38.56015, "lon": -121.422}, {
-        "bin": 109,
-        "description": "infront of union and near peak adventure",
-        "lat": 38.56023,
-        "lon": -121.422
-    }, {"bin": 110, "description": "near union and peak adventures", "lat": 38.56037, "lon": -121.422}, {
-        "bin": 111,
-        "description": "near water fountain infront of union",
-        "lat": 38.55955,
-        "lon": -121.421
-    }, {"bin": 112, "description": "infront of serna plaza", "lat": 38.55943, "lon": -121.421}, {
-        "bin": 113,
-        "description": "near union entrance, near food court",
-        "lat": 38.55965,
-        "lon": -121.422
-    }, {"bin": 114, "description": "located near food court", "lat": 38.55976, "lon": -121.422}, {
-        "bin": 115,
-        "description": "infront of union entrance near food court",
-        "lat": 38.55973,
-        "lon": -121.422
-    }, {
-        "bin": 116,
-        "description": "near union book store and union entrance",
-        "lat": 38.56002,
-        "lon": -121.423
-    }, {
-        "bin": 117,
-        "description": "near tschannen and union book store’s",
-        "lat": 38.5592,
-        "lon": -121.423
-    }, {
-        "bin": 118,
-        "description": "near union and round table entrance",
-        "lat": 38.55928,
-        "lon": -121.423
-    }, {"bin": 119, "description": "Near airc and library", "lat": 38.55898, "lon": -121.424}, {
-        "bin": 120,
-        "description": "near library entrance south",
-        "lat": 38.55918,
-        "lon": -121.424
-    }, {
-        "bin": 121,
-        "description": "located near lower level of library and tahoe hall",
-        "lat": 38.55888,
-        "lon": -121.424
-    }, {"bin": 122, "description": "near amador hall", "lat": 38.55919, "lon": -121.424}, {
-        "bin": 123,
-        "description": "near amador hall near baseball/ practice fields",
-        "lat": 38.55897,
-        "lon": -121.425
-    }, {
-        "bin": 124,
-        "description": "located near amador hall, practice fields and tahoe hall",
-        "lat": 38.55861,
-        "lon": -121.425
-    }, {"bin": 125, "description": "infront of tahoe hall", "lat": 38.55844, "lon": -121.424}, {
-        "bin": 126,
-        "description": "infront of tahoe hall",
-        "lat": 38.55862,
-        "lon": -121.424
-    }, {
-        "bin": 127,
-        "description": "infront of tahoe hall towards the well",
-        "lat": 38.5582,
-        "lon": -121.424
-    }, {
-        "bin": 128,
-        "description": "infront of tahoe hall and practice fields",
-        "lat": 38.55803,
-        "lon": -121.424
-    }, {"bin": 129, "description": "parking structure 5", "lat": 38.56369, "lon": -121.429}, {
-        "bin": 130,
-        "description": "parking structure 5 near stairs and near welcome center",
-        "lat": 38.56411,
-        "lon": -121.428
-    }, {
-        "bin": 131,
-        "description": "2nd level of parking structure near welcome center",
-        "lat": 38.56423,
-        "lon": -121.428
-    }, {"bin": 132, "description": "2nd level of parking structure 5", "lat": 38.56367, "lon": -121.429}, {
-        "bin": 133,
-        "description": "parking structure 5 level 3 near welcome center",
-        "lat": 38.5642,
-        "lon": -121.428
-    }, {"bin": 134, "description": "outside of the well", "lat": 38.55707, "lon": -121.423}, {
-        "bin": 135,
-        "description": "between bencia hall, the well and tahoe hall",
-        "lat": 38.55791,
-        "lon": -121.423
-    }, {
-        "bin": 136,
-        "description": "near tahoe hall stairs and near airc with library",
-        "lat": 38.55883,
-        "lon": -121.423
-    }, {"bin": 137, "description": "PS5 level 3 towards facilities", "lat": 38.56374, "lon": -121.429}, {
-        "bin": 138,
-        "description": "PS5 LEVEL 4 near welcome center",
-        "lat": 38.56416,
-        "lon": -121.428
-    }, {"bin": 139, "description": "zone b PS5 level 4 near facilities", "lat": 38.56374, "lon": -121.429}, {
-        "bin": 140,
-        "description": "PS5 LEVEL 5 near welcome center zone b",
-        "lat": 38.56429,
-        "lon": -121.428
-    }, {"bin": 141, "description": "ps5 lvl 5 near facilities zone b", "lat": 38.56382, "lon": -121.429}, {
-        "bin": 142,
-        "description": "located near serna plaza",
-        "lat": 38.55987,
-        "lon": -121.422
-    }, {
-        "bin": 143,
-        "description": "Located outside Benicia hall zone a",
-        "lat": 38.55794,
-        "lon": -121.422
-    }, {
-        "bin": 144,
-        "description": "Located outside children center zone a",
-        "lat": 38.55871,
-        "lon": -121.42
-    }, {
-        "bin": 145,
-        "description": "Located outside of side entrance or art commons zone a",
-        "lat": 38.55808,
-        "lon": -121.42
-    }, {
-        "bin": 146,
-        "description": "Located in front of campus police zone a",
-        "lat": 38.55753,
-        "lon": -121.42
-    }, {
-        "bin": 147,
-        "description": "Side entrance of campus police zone a",
-        "lat": 38.5573,
-        "lon": -121.42
-    }, {"bin": 148, "description": "located behind the well zone a", "lat": 38.5564, "lon": -121.425}, {
-        "bin": 149,
-        "description": "Located near the well and stadium zone a",
-        "lat": 38.5561,
-        "lon": -121.425
-    }, {
-        "bin": 150,
-        "description": "Located near gate near stadium zone a",
-        "lat": 38.55598,
-        "lon": -121.424
-    }, {
-        "bin": 151,
-        "description": "In front of broad athletic facility zone a",
-        "lat": 38.5546,
-        "lon": -121.423
-    }, {"bin": 152, "description": "In front of alumni center zone a", "lat": 38.55488, "lon": -121.421}, {
-        "bin": 153,
-        "description": "Rear entrance of alumni center zone a",
-        "lat": 38.55457,
-        "lon": -121.421
-    }, {"bin": 154, "description": "In front of sierra hall zone b", "lat": 38.56689, "lon": -121.426}, {
-        "bin": 155,
-        "description": "Located near dinning coms and sierra hall zone b",
-        "lat": 38.56681,
-        "lon": -121.426
-    }, {
-        "bin": 156,
-        "description": "Located near Draper hall and hornet coms zone b",
-        "lat": 38.56689,
-        "lon": -121.426
-    }, {
-        "bin": 157,
-        "description": "Located near Jenkins and hornet coms zone b",
-        "lat": 38.56696,
-        "lon": -121.425
-    }, {
-        "bin": 158,
-        "description": "Located infront of Draper hall zone b",
-        "lat": 38.5672,
-        "lon": -121.425
-    }, {
-        "bin": 159,
-        "description": "Located infront of Jenkins hall zone b",
-        "lat": 38.5669,
-        "lon": -121.425
-    }, {
-        "bin": 160,
-        "description": "Located infront of hornet dinning coms zone b",
-        "lat": 38.56722,
-        "lon": -121.426
-    }, {
-        "bin": 161,
-        "description": "Located near behind Draper hall zone b",
-        "lat": 38.56746,
-        "lon": -121.425
-    }, {
-        "bin": 162,
-        "description": "Located infront of Jenkins hall zone b",
-        "lat": 38.56669,
-        "lon": -121.425
-    }, {"bin": 163, "description": "Located behind sierra hall zone b", "lat": 38.56684, "lon": -121.427}, {
-        "bin": 164,
-        "description": "Located between Klamath and sierra hall zone b",
-        "lat": 38.56656,
-        "lon": -121.427
-    }, {"bin": 165, "description": "Located infront of Klamath hall", "lat": 38.56645, "lon": -121.427}, {
-        "bin": 166,
-        "description": "Located infront of American River Courtyard Zone b",
-        "lat": 38.56608,
-        "lon": -121.426
-    }, {"bin": 167, "description": "Located infront of ARC zone b", "lat": 38.56597, "lon": -121.426}, {
-        "bin": 168,
-        "description": "Infront of ARC zone b",
-        "lat": 38.56589,
-        "lon": -121.426
-    }, {
-        "bin": 169,
-        "description": "Near sitting area of ARC market zone b",
-        "lat": 38.56593,
-        "lon": -121.426
-    }, {
-        "bin": 170,
-        "description": "Located infront of ARC market near sitting area",
-        "lat": 38.56586,
-        "lon": -121.426
-    }, {
-        "bin": 171,
-        "description": "Infront of ARC market near parking lot, zone b",
-        "lat": 38.56582,
-        "lon": -121.426
-    }, {
-        "bin": 172,
-        "description": "Located near sitting area near ARC market between two trees zone b",
-        "lat": 38.56578,
-        "lon": -121.426
-    }, {
-        "bin": 173,
-        "description": "Near basketball court behind dinning coms zone b",
-        "lat": 38.56779,
-        "lon": -121.426
-    }, {"bin": 174, "description": "Located in the pool area", "lat": 38.56771, "lon": -121.425}, {
-        "bin": 175,
-        "description": "Practice Field Permanent Tri-bin",
-        "lat": 38.55681,
-        "lon": -121.425
-    }, {"bin": 176, "description": "Stadium Permanent Tri-bin", "lat": 38.55524, "lon": -121.423}, {
-        "bin": 177,
-        "description": "Stadium Permanent Tri-bin",
-        "lat": 38.55488,
-        "lon": -121.423
-    }, {"bin": 178, "description": "Baseball Field Permanent Tri-Bin", "lat": 38.55841, "lon": -121.426}, {
-        "bin": 179,
-        "description": "Beach Volleyball Permanent Tri-bin",
-        "lat": 38.55996,
-        "lon": -121.428
-    }, {"bin": 180, "description": "Softball Field Permanent Tri-bin", "lat": 38.56061, "lon": -121.428}, {
-        "bin": 181,
-        "description": "Soccer Field Permanent Tri-bin",
-        "lat": 38.56126,
-        "lon": -121.428
-    }, {"bin": 182, "description": "Soccer Field Permanent Tri-bin", "lat": 38.56168, "lon": -121.428}, {
-        "bin": 183,
-        "description": "Practice Field Permanent Tri-bin",
-        "lat": 38.55747,
-        "lon": -121.425
-    }, {"bin": 184, "description": "Stadium Permanent Tri-bin", "lat": 38.55594, "lon": -121.423}, {
-        "bin": 185,
-        "description": "Stadium Permanent Tri-bin",
-        "lat": 38.55669,
-        "lon": -121.423
-    }, {"bin": 186, "description": "Stadium Permanent Tri-bin", "lat": 38.55632, "lon": -121.423}, {
-        "bin": 187,
-        "description": "Stadium Permanent Tri-bin",
-        "lat": 38.55656,
-        "lon": -121.422
-    }, {"bin": 188, "description": "Stadium Permanent Tri-bin", "lat": 38.55641, "lon": -121.423}, {
-        "bin": 189,
-        "description": "Stadium Permanent Tri-bin",
-        "lat": 38.55615,
-        "lon": -121.424
-    }, {"bin": 190, "description": "Stadium Permanent Tri-bin", "lat": 38.55565, "lon": -121.424}, {
-        "bin": 191,
-        "description": "Stadium Permanent Tri-bin",
-        "lat": 38.55498,
-        "lon": -121.424
-    }, {"bin": 192, "description": "Stadium Permanent Tri-bin", "lat": 38.55527, "lon": -121.422}, {
-        "bin": 193,
-        "description": "Stadium Permanent Tri-bin",
-        "lat": 38.55578,
-        "lon": -121.422
-    }, {"bin": 194, "description": "Lot 2 Permanent Tri-bin", "lat": 38.5637, "lon": -121.423}, {
-        "bin": 195,
-        "description": "Lot 2 Permanent Tri-bin",
-        "lat": 38.56442,
-        "lon": -121.423
-    }, {"bin": 196, "description": "Bookstore Tri-bin", "lat": 38.56008, "lon": -121.421}, {
-        "bin": 197,
-        "description": "Stadium Tri-Bin",
-        "lat": 38.55544,
-        "lon": -121.424
-    }, {"bin": 198, "description": "Stadium Tri-Bin", "lat": 38.55565, "lon": -121.424}, {
-        "bin": 199,
-        "description": "Stadium Tri-Bin",
-        "lat": 38.55503,
-        "lon": -121.424
-    }, {"bin": 200, "description": "No location description provided", "lat": 38.55632, "lon": -121.423}, {
-        "bin": 201,
-        "description": "No location description provided",
-        "lat": 38.55546,
-        "lon": -121.422
-    }, {"bin": 202, "description": "No location description provided", "lat": 38.56034, "lon": -121.428}, {
-        "bin": 203,
-        "description": "No location description provided",
-        "lat": 38.56109,
-        "lon": -121.429
-    }, {"bin": 204, "description": "No location description provided", "lat": 38.55664, "lon": -121.421}];
-
-// ===============================
-// DEMO SENSOR DATA
-// ===============================
-function randomPercent() { return Math.floor(Math.random() * 101); }
-function randomInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
-
-bins.forEach(bin => {
-    bin.waste = {
-        landfill: randomPercent(),
-        recycling: randomPercent(),
-        compost: randomPercent()
-    };
-    // Five-year batteries should normally remain healthy. Demo data keeps nearly
-    // every sensor well above the low-battery threshold; two active bins are
-    // assigned low values below after initialization so maintenance can be shown.
-    bin.battery = randomInt(72, 100);
-    bin.active = Math.random() > 0.035;
-    bin.fillRate = randomInt(10, 55) / 10; // simulated % increase per hour
-
-    // Each sensor has its own normal reporting interval. Lower-use locations can
-    // report less often, while higher-use locations can report more frequently.
-    const readingIntervals = [15, 30, 60, 120, 240];
-    bin.averageReadingIntervalMinutes = readingIntervals[randomInt(0, readingIntervals.length - 1)];
-
-    // Most demo sensors are still inside their normal reporting window.
-    bin.lastReading = new Date(
-        Date.now() - randomInt(0, Math.max(1, Math.floor(bin.averageReadingIntervalMinutes * 0.85))) * 60000
-    );
-
-    // Facilities currently averages about one collection per day per bin.
-    bin.weeklyPickups = 7;
-});
-
-// Keep the demo realistic: only two active sensors begin with a low battery.
-// The real backend will report whatever the hardware actually returns.
-const activeDemoBins = bins.filter(bin => bin.active);
-const demoLowBatteryBins = activeDemoBins.slice(0, 2);
-const demoLowBatteryLevels = [18, 12];
-demoLowBatteryBins.forEach((bin, index) => {
-    bin.battery = demoLowBatteryLevels[index];
-});
-
-// Keep reliability visually high: only six active sensors begin with a missed
-// reading, and a reading is not considered missed until it is at least 12 hours old.
-const activeDemoMisses = activeDemoBins.slice(2, 8);
-activeDemoMisses.forEach(bin => {
-    bin.lastReading = new Date(Date.now() - randomInt(12 * 60 + 15, 18 * 60) * 60000);
-});
-
-// ===============================
-// STATUS + DATA HELPERS
-// ===============================
-function activeBins() { return visibleBins().filter(bin => bin.active); }
-function getHighestFill(bin) { return Math.max(bin.waste.landfill, bin.waste.recycling, bin.waste.compost); }
-function getWasteStatus(bin) {
-    const fill = getHighestFill(bin);
-    if (fill >= 90) return "overflow";
-    if (fill >= 70) return "nearly";
-    if (fill >= 25) return "partial";
-    return "empty";
-}
-function statusLabel(status) {
-    return ({ overflow: "Overflowing", nearly: "Nearly Full", partial: "Partially Full", empty: "Empty", inactive: "Inactive" })[status] || status;
-}
-function statusColor(status) {
-    return ({ overflow: "#fb7185", nearly: "#fbbf24", partial: "#38bdf8", empty: "#4ade80" })[status] || "#94a3b8";
-}
-function isLowBattery(bin) { return bin.battery <= 20; }
-function minutesSinceReading(bin) { return Math.max(0, Math.round((Date.now() - bin.lastReading.getTime()) / 60000)); }
-function hasMissedReading(bin) {
-    return bin.active && minutesSinceReading(bin) >= 12 * 60;
-}
-function calculateAverage(type, list = activeBins()) {
-    if (!list.length) return 0;
-    return Math.round(list.reduce((sum, bin) => sum + bin.waste[type], 0) / list.length);
-}
-function predictedHoursUntilFull(bin) {
-    const fill = getHighestFill(bin);
-    if (fill >= 90) return 0;
-    return Math.max(0, (90 - fill) / Math.max(bin.fillRate, 0.5));
-}
-function predictionText(bin) {
-    const hours = predictedHoursUntilFull(bin);
-    if (hours <= 0) return "Full now";
-    if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} min`;
-    if (hours < 24) return `~${Math.round(hours)} hr`;
-    return `~${Math.round(hours / 24)} d`;
-}
-function formatReading(bin) {
-    const mins = minutesSinceReading(bin);
-    if (mins < 1) return "Just now";
-    if (mins < 60) return `${mins} min ago`;
-    return `${Math.round(mins / 60)} hr ago`;
-}
-function escapeHtml(value) {
-    return String(value).replace(/[&<>'"]/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"})[ch]);
-}
-
-// ===============================
-// OVERVIEW
-// ===============================
-function renderOverview() {
-    const active = activeBins();
-    const counts = { empty: 0, partial: 0, nearly: 0, overflow: 0 };
-    active.forEach(bin => counts[getWasteStatus(bin)]++);
-
-    document.getElementById("emptyCount").textContent = counts.empty;
-    document.getElementById("partialCount").textContent = counts.partial;
-    document.getElementById("nearlyCount").textContent = counts.nearly;
-    document.getElementById("overflowCount").textContent = counts.overflow;
-    ["empty", "partial", "nearly", "overflow"].forEach(status => renderZoneStatusDetails(status, active));
-    document.getElementById("needsCollectionCount").textContent = counts.nearly + counts.overflow;
-    document.getElementById("lowBatteryCount").textContent = active.filter(isLowBattery).length;
-    document.getElementById("offlineCount").textContent = active.filter(hasMissedReading).length;
-    document.getElementById("activeBinCount").textContent = `${active.length} active bins`;
-    document.getElementById("lastUpdated").textContent = `Updated ${new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}`;
-
-    ["landfill", "recycling", "compost"].forEach(type => {
-        const average = calculateAverage(type, active);
-        document.getElementById(`${type}Average`).textContent = `${average}%`;
-        document.getElementById(`${type}Bar`).style.width = `${average}%`;
-    });
-
-    const predictions = [...active]
-        .filter(bin => !hasMissedReading(bin))
-        .sort((a,b) => predictedHoursUntilFull(a) - predictedHoursUntilFull(b))
-        .slice(0, 5);
-    document.getElementById("predictionList").innerHTML = predictions.length ? predictions.map(bin => `
-        <div class="compact-item">
-            <div><strong>Bin ${bin.bin}</strong><small>${escapeHtml(bin.description)}</small></div>
-            <div class="compact-item-right"><strong>${predictionText(bin)}</strong><small>${getHighestFill(bin)}% full</small></div>
-        </div>`).join("") : `<div class="compact-item"><span>No prediction data available.</span></div>`;
-
-    const priority = [...active]
-        .filter(bin => ["nearly", "overflow"].includes(getWasteStatus(bin)))
-        .sort((a,b) => getHighestFill(b) - getHighestFill(a))
-        .slice(0, 8);
-    document.getElementById("priorityBinsBody").innerHTML = priority.length ? priority.map(bin => `
-        <tr>
-            <td><strong>#${bin.bin}</strong></td>
-            <td>${escapeHtml(bin.description)}</td>
-            <td><span class="status-pill ${getWasteStatus(bin)}">${getHighestFill(bin)}% · ${statusLabel(getWasteStatus(bin))}</span></td>
-            <td>${bin.battery}%${isLowBattery(bin) ? " · Low" : ""}</td>
-            <td class="${hasMissedReading(bin) ? "sensor-offline" : "sensor-online"}">${hasMissedReading(bin) ? "Missed reading" : "On schedule"}</td>
-            <td>${predictionText(bin)}</td>
-            <td><span class="zone-table-label">${escapeHtml(formatBinZone(bin))}</span></td>
-        </tr>`).join("") : `<tr><td colspan="7">No bins currently require collection.</td></tr>`;
-}
-
-// ===============================
-// DEMO ZONE MANAGEMENT (ADMIN VIEW)
-// ===============================
-// Zone membership is stored locally and is NOT employee access control.
-const ZONE_STORAGE_KEY = "csusZonesV1";
-const ZONE_COLORS = ["#c084fc", "#f59e0b", "#2dd4bf", "#f472b6", "#a3e635", "#60a5fa", "#fb923c", "#f87171"];
-let zones = [];
-let zoneDraft = null; // { id: null | zoneId, selected: Set<number> }
-let zoneVisibilityAll = true;
-let visibleZoneKeys = new Set();
-let zoneDragStart = null;
-let suppressMapClickUntil = 0;
-
-function zoneKey(zone) { return `zone:${zone.id}`; }
-function getBinZone(binNumber) {
-    return zones.find(zone => zone.binIds.includes(Number(binNumber))) || null;
-}
-function formatBinZone(bin) { return getBinZone(bin.bin)?.name || "Unassigned"; }
 function renderZoneStatusDetails(status, active) {
     const target = document.getElementById(`${status}ZoneBreakdown`);
     if (!target) return;
@@ -999,31 +43,6 @@ function renderZoneStatusDetails(status, active) {
         <span class="zone-status-item" title="${escapeHtml(name)}: ${count} bin(s)"><span>${escapeHtml(name)}</span><strong>${count}</strong></span>`).join("")
         : `<span class="zone-status-empty">No bins in this status</span>`;
 }
-function saveZonesToStorage() {
-    try {
-        localStorage.setItem(ZONE_STORAGE_KEY, JSON.stringify(zones));
-        return true;
-    } catch (_) {
-        showToast("Zone could not be saved in this browser. Check storage settings.");
-        return false;
-    }
-}
-function loadZonesFromStorage() {
-    try {
-        const stored = JSON.parse(localStorage.getItem(ZONE_STORAGE_KEY) || "[]");
-        if (!Array.isArray(stored)) return;
-        const validBinNumbers = new Set(bins.map(bin => bin.bin));
-        const claimed = new Set();
-        zones = stored.filter(z => z && typeof z.id === "string" && /^z[\w-]+$/.test(z.id) && typeof z.name === "string" && Array.isArray(z.binIds))
-            .map((z, i) => ({
-                id: z.id,
-                name: z.name.trim().slice(0, 60) || `Zone ${i + 1}`,
-                color: ZONE_COLORS[i % ZONE_COLORS.length],
-                binIds: z.binIds.map(Number).filter(id => validBinNumbers.has(id) && !claimed.has(id) && (claimed.add(id), true))
-            }));
-    } catch (_) { zones = []; }
-    renderZoneControls();
-}
 function renderZoneControls() {
     const scopedZones = allowedZones();
     const adminList = document.getElementById("zoneAdminList");
@@ -1033,8 +52,8 @@ function renderZoneControls() {
                 <span class="zone-color-dot" style="background:${zone.color}"></span>
                 <span class="zone-admin-item-label"><strong>${escapeHtml(zone.name)}</strong><small>${zone.binIds.length} bins</small></span>
                 <button class="action-button" type="button" onclick="startEditZone('${zone.id}')">Edit</button>
-                <button class="action-button danger" type="button" onclick="deleteZone('${zone.id}')">Delete</button>
-            </div>`).join("") : `<p class="zone-empty-note">No zones yet. Create one to assign bins.</p>`;
+                <button class="action-button danger" type="button" onclick="deleteZone('${zone.id}')">Clear bins</button>
+            </div>`).join("") : `<p class="zone-empty-note">No zones available.</p>`;
     }
     const zoneFilters = document.getElementById("mapZoneFilterSection");
     if (zoneFilters) zoneFilters.classList.toggle("hidden", !scopedZones.length);
@@ -1088,10 +107,10 @@ function toggleZoneAdminMenu() {
     menu.classList.toggle("hidden");
     document.getElementById("zoneAdminToggle").setAttribute("aria-expanded", String(!menu.classList.contains("hidden")));
 }
-function startCreateZone() { beginZoneEditing(null); }
-function startEditZone(id) { beginZoneEditing(zones.find(zone => zone.id === id)); }
 function beginZoneEditing(zone) {
     if (!isAdmin() || zone === undefined) return;
+    clearMapBinFocus();
+    if(mapSelectMode)endMapSelect();
     zoneDraft = { id: zone?.id || null, selected: new Set(zone?.binIds || []) };
     document.getElementById("zoneAdminMenu").classList.add("hidden");
     document.getElementById("zoneAdminToggle").setAttribute("aria-expanded", "false");
@@ -1100,11 +119,7 @@ function beginZoneEditing(zone) {
     document.getElementById("zoneEditor").classList.remove("hidden");
     document.getElementById("filterMenu").classList.add("collapsed");
     if (activePopup) { activePopup.remove(); activePopup = null; }
-    if (map) {
-        map.dragPan.disable();
-        map.boxZoom.disable();
-        map.getCanvas().style.cursor = "crosshair";
-    }
+    syncMapSelectionInput();
     updateZoneEditorUI();
     refreshMapData();
 }
@@ -1116,7 +131,7 @@ function updateZoneEditorUI() {
         return other && other.id !== zoneDraft.id;
     }).length;
     document.getElementById("zoneSelectedCount").textContent = `${count} bin${count === 1 ? "" : "s"} selected${moving ? ` · ${moving} currently in other zones` : ""}`;
-    document.getElementById("zoneCompleteButton").disabled = !count;
+    document.getElementById("zoneCompleteButton").disabled = !zoneDraft;
 }
 function toggleDraftBin(binNumber) {
     if (!zoneDraft) return;
@@ -1136,104 +151,23 @@ function addDraftBinsFromRectangle(start, end) {
     updateZoneEditorUI();
     refreshMapData();
 }
-function finishZoneSelection() {
-    if (!zoneDraft || !zoneDraft.selected.size) return;
-    const existing = zones.find(zone => zone.id === zoneDraft.id);
-    document.getElementById("zoneNameTitle").textContent = existing ? "Save Zone Changes" : "Name New Zone";
-    document.getElementById("zoneNameInput").value = existing?.name || `Zone ${zones.length + 1}`;
-    const moving = [...zoneDraft.selected].filter(id => {
-        const zone = getBinZone(id);
-        return zone && zone.id !== zoneDraft.id;
-    }).length;
-    const warning = document.getElementById("zoneMoveWarning");
-    warning.classList.toggle("hidden", !moving);
-    warning.textContent = `${moving} selected bin${moving === 1 ? " is" : "s are"} assigned to other zones. Saving will transfer them to this zone.`;
-    document.getElementById("zoneNameModal").classList.remove("hidden");
-    document.getElementById("zoneNameInput").focus();
-    document.getElementById("zoneNameInput").select();
-}
-function closeZoneNameModal() { document.getElementById("zoneNameModal").classList.add("hidden"); }
-function closeZoneNameModalFromBackdrop(event) { if (event.target.id === "zoneNameModal") closeZoneNameModal(); }
-function saveZone(event) {
-    event.preventDefault();
-    if (!isAdmin()) return;
-    if (!zoneDraft || !zoneDraft.selected.size) return;
-    const name = document.getElementById("zoneNameInput").value.trim();
-    if (!name || name.length > 60) { showToast("Enter a zone name (up to 60 characters)."); return; }
-    if (zones.some(zone => zone.id !== zoneDraft.id && zone.name.toLowerCase() === name.toLowerCase())) {
-        showToast("Another zone already has that name."); return;
-    }
-    const newZone = !zoneDraft.id;
-    const id = zoneDraft.id || `z${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-    const selected = new Set(zoneDraft.selected);
-    zones.forEach(zone => { if (zone.id !== id) zone.binIds = zone.binIds.filter(binId => !selected.has(binId)); });
-    if (newZone) zones.push({ id, name, color: ZONE_COLORS[zones.length % ZONE_COLORS.length], binIds: [...selected] });
-    else {
-        const existing = zones.find(zone => zone.id === id);
-        if (existing) { existing.name = name; existing.binIds = [...selected]; }
-    }
-    const stored = saveZonesToStorage();
-    closeZoneNameModal();
-    cancelZoneEditing();
-    zoneVisibilityAll = true;
-    visibleZoneKeys.clear();
-    renderZoneControls();
-    renderPermissionsPage();
-    renderAll();
-    if (stored) showToast(`${name} ${newZone ? "created" : "updated"} with ${selected.size} bins.`);
-    else showToast(`${name} updated for this session, but browser storage is unavailable.`);
-}
 function cancelZoneEditing() {
     zoneDraft = null;
-    zoneDragStart = null;
     document.getElementById("zoneEditor").classList.add("hidden");
     document.getElementById("zoneSelectionRectangle").classList.add("hidden");
     document.getElementById("zoneAdminToggle").disabled = false;
-    if (map) {
-        map.dragPan.enable();
-        map.boxZoom.enable();
-        map.getCanvas().style.cursor = "";
-    }
+    syncMapSelectionInput();
     refreshMapData();
 }
-function deleteZone(id) {
-    if (!isAdmin()) return;
-    const zone = zones.find(z => z.id === id);
-    if (!zone) return;
-    if (!window.confirm(`Delete ${zone.name}? Its ${zone.binIds.length} bins will become unassigned.`)) return;
-    zones = zones.filter(z => z.id !== id);
-    saveZonesToStorage();
-    zoneVisibilityAll = true;
-    visibleZoneKeys.clear();
-    renderZoneControls();
-    renderPermissionsPage();
-    renderAll();
-    showToast(`${zone.name} deleted; its bins are now unassigned.`);
-}
-function updateZoneBinNumber(original, updated) {
-    if (Number(original) === Number(updated)) return;
-    zones.forEach(zone => {
-        zone.binIds = zone.binIds.map(id => id === Number(original) ? Number(updated) : id);
-    });
-    saveZonesToStorage();
-    renderZoneControls();
-}
-
-// ===============================
-// MAP
-// ===============================
-let map;
-let mapInitialized = false;
-let activePopup = null;
-const mapFilterState = { overflow: true, nearly: true, partial: true, empty: true };
-let lowBatteryOnly = false;
-
 function buildBinGeoJSON() {
-    // Editing always shows every bin (including inactive), regardless of filters.
-    const features = (zoneDraft && isAdmin() ? bins : activeBins())
-        .filter(bin => zoneDraft || binMatchesZoneVisibility(bin))
+    // A table-to-map jump reveals only its target, without changing existing filters.
+    const focus = getFocusedMapBin();
+    const candidates = zoneDraft && isAdmin() ? bins : activeBins();
+    const shown = focus && !candidates.some(b => b.uuid === focus.uuid) ? [...candidates, focus] : candidates;
+    const features = shown
+        .filter(bin => zoneDraft || bin.uuid === focus?.uuid || binMatchesZoneVisibility(bin))
         // Low-battery mode overrides only fullness; zone filtering still applies.
-        .filter(bin => zoneDraft || (lowBatteryOnly
+        .filter(bin => zoneDraft || bin.uuid === focus?.uuid || (lowBatteryOnly
             ? isLowBattery(bin)
             : mapFilterState[getWasteStatus(bin)]))
         .map(bin => {
@@ -1245,17 +179,24 @@ function buildBinGeoJSON() {
                 bin: bin.bin,
                 status: getWasteStatus(bin),
                 color: bin.active ? statusColor(getWasteStatus(bin)) : "#94a3b8",
-                strokeColor: isLowBattery(bin) && bin.active ? "#2563eb" : "#0f172a",
-                strokeWidth: isLowBattery(bin) && bin.active ? 4 : 2,
+                strokeColor: (!zoneDraft && taskSelected.has(bin.uuid)) ? "#fde68a" : isLowBattery(bin) && bin.active ? "#2563eb" : "#0f172a",
+                strokeWidth: (!zoneDraft && taskSelected.has(bin.uuid)) ? 5 : isLowBattery(bin) && bin.active ? 4 : 2,
                 zoneColor: zone?.color || "#64748b",
                 ringOpacity: zones.length ? (zone ? 0.95 : 0.35) : 0,
-                selected: !!zoneDraft?.selected.has(bin.bin)
+                selected: !!zoneDraft?.selected.has(bin.bin) || (!zoneDraft && taskSelected.has(bin.uuid))
             }
         });
         });
     return { type: "FeatureCollection", features };
 }
-
+function hideBaseMapWasteIcons(target) {
+    const wasteTypes = ["waste_basket", "waste_disposal", "waste_dump_site", "recycling", "waste", "trash", "trash_can"];
+    for (const layer of target.getStyle()?.layers || []) {
+        if (layer.type !== "symbol" || layer["source-layer"] !== "poi") continue;
+        const exclude = ["all", ...["class", "subclass", "amenity"].map(key => ["!", ["in", ["coalesce", ["get", key], ""], ["literal", wasteTypes]]])];
+        target.setFilter(layer.id, layer.filter ? ["all", layer.filter, exclude] : exclude);
+    }
+}
 function initializeMap() {
     map = new maplibregl.Map({
         container: "map",
@@ -1269,6 +210,11 @@ function initializeMap() {
     map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true }), "bottom-right");
 
     map.on("load", () => {
+        hideBaseMapWasteIcons(map);
+        map.addSource("task-route", {type:"geojson",data:taskRouteGeoJSON()});
+        map.addLayer({id:"task-route-casing",type:"line",source:"task-route",filter:["==",["get","kind"],"network"],layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":"#ffffff","line-width":8,"line-opacity":0.9}});
+        map.addLayer({id:"task-route-line",type:"line",source:"task-route",filter:["==",["get","kind"],"network"],layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":"#0284c7","line-width":5,"line-opacity":0.95}});
+        map.addLayer({id:"task-route-connector",type:"line",source:"task-route",filter:["==",["get","kind"],"connector"],paint:{"line-color":"#64748b","line-width":3,"line-dasharray":[1,2]}});
         map.addSource("bins", { type: "geojson", data: buildBinGeoJSON() });
         map.addLayer({
             id: "zone-selected-ring", type: "circle", source: "bins",
@@ -1296,41 +242,20 @@ function initializeMap() {
                 "circle-opacity": 0.95
             }
         });
-        map.on("mouseenter", "bin-points", () => map.getCanvas().style.cursor = zoneDraft ? "crosshair" : "pointer");
-        map.on("mouseleave", "bin-points", () => map.getCanvas().style.cursor = zoneDraft ? "crosshair" : "");
-        map.on("mousedown", event => {
-            if (!zoneDraft || event.originalEvent.button !== 0) return;
-            event.preventDefault();
-            zoneDragStart = { x: event.point.x, y: event.point.y };
-        });
-        map.on("mousemove", event => {
-            if (!zoneDraft || !zoneDragStart) return;
-            const {x, y} = zoneDragStart;
-            const end = event.point;
-            if (Math.hypot(end.x - x, end.y - y) < 5) return;
-            const rect = document.getElementById("zoneSelectionRectangle");
-            Object.assign(rect.style, {
-                left: `${Math.min(x, end.x)}px`, top: `${Math.min(y, end.y)}px`,
-                width: `${Math.abs(end.x - x)}px`, height: `${Math.abs(end.y - y)}px`
-            });
-            rect.classList.remove("hidden");
-        });
-        map.on("mouseup", event => {
-            if (!zoneDraft || !zoneDragStart) return;
-            const start = zoneDragStart;
-            zoneDragStart = null;
-            document.getElementById("zoneSelectionRectangle").classList.add("hidden");
-            if (Math.hypot(start.x - event.point.x, start.y - event.point.y) >= 5) {
-                addDraftBinsFromRectangle(start, event.point);
-                suppressMapClickUntil = Date.now() + 350;
-            }
-        });
+        map.addLayer({id:"task-route-stop",type:"circle",source:"task-route",filter:["==",["geometry-type"],"Point"],paint:{"circle-radius":12,"circle-color":["case",["get","unreachable"],"#64748b","#0369a1"],"circle-stroke-color":["case",["get","selected"],"#fde68a","#ffffff"],"circle-stroke-width":["case",["get","selected"],5,2]}});
+        map.addLayer({id:"task-route-number",type:"symbol",source:"task-route",filter:["==",["geometry-type"],"Point"],layout:{"text-field":["get","number"],"text-size":12,"text-font":["Noto Sans Regular"],"text-allow-overlap":true,"text-ignore-placement":true},paint:{"text-color":"#ffffff","text-halo-color":"#0f172a","text-halo-width":0.7}});
+        map.on("click","task-route-stop",event=>{const b=activeBins().find(b=>b.uuid===event.features?.[0]?.properties?.uuid);if(!b||Date.now()<suppressMapClickUntil||zoneDraft)return;if(mapSelectMode){toggleTask(b.uuid);return;}if(activePopup)activePopup.remove();activePopup=new maplibregl.Popup({offset:14,maxWidth:"330px"}).setLngLat([b.lon,b.lat]).setHTML(createPopup(b)).addTo(map);});
+        updateLocationMarker();
+        map.on("mouseenter", "bin-points", () => map.getCanvas().style.cursor = zoneDraft || mapSelectMode ? "crosshair" : "pointer");
+        map.on("mouseleave", "bin-points", () => map.getCanvas().style.cursor = zoneDraft || mapSelectMode ? "crosshair" : "");
+        installMapSelectionInput(map);
         map.on("click", "bin-points", event => {
             const feature = event.features?.[0];
-            if (!feature) return;
+            if (!feature || (!zoneDraft && map.queryRenderedFeatures(event.point,{layers:["task-route-stop"]}).length)) return;
             const bin = bins.find(item => item.bin === Number(feature.properties.bin));
             if (!canSeeBin(bin) || Date.now() < suppressMapClickUntil) return;
             if (zoneDraft) { toggleDraftBin(bin.bin); return; }
+            if (mapSelectMode && canAction("collect")) { toggleTask(bin.uuid); return; }
             if (activePopup) activePopup.remove();
             activePopup = new maplibregl.Popup({ offset: 12, maxWidth: "330px" })
                 .setLngLat(feature.geometry.coordinates)
@@ -1339,13 +264,11 @@ function initializeMap() {
         });
         const bounds = new maplibregl.LngLatBounds();
         activeBins().forEach(bin => bounds.extend([bin.lon, bin.lat]));
-        if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 60, maxZoom: 17, duration: 0 });
+        if (getFocusedMapBin()) finishMapBinFocus();
+        else if(routeIds.length)fitTaskRoute(); else if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 60, maxZoom: 17, duration: 0 });
     });
     mapInitialized = true;
 }
-
-function toggleFilterMenu() { document.getElementById("filterMenu").classList.toggle("collapsed"); }
-function updateStatusFilter(status, checked) { mapFilterState[status] = checked; refreshMapData(); }
 function toggleLowBatteryOnly() {
     lowBatteryOnly = document.getElementById("lowBatteryOnly").checked;
 
@@ -1362,55 +285,57 @@ function toggleLowBatteryOnly() {
 }
 function refreshMapData() {
     if (!map) return;
+    const routeSource=map.getSource("task-route"); if(routeSource)routeSource.setData(taskRouteGeoJSON());
+    scheduleRouteRefresh();
     const source = map.getSource("bins");
     if (source) source.setData(buildBinGeoJSON());
 }
-function getStatusClass(percent) {
-    if (percent >= 90) return "status-red";
-    if (percent >= 70) return "status-yellow";
-    if (percent >= 25) return "status-blue";
-    return "status-green";
+function getFocusedMapBin() {
+    if (!focusedMapBinUuid || zoneDraft || !canPage("mapPage") || !document.body.classList.contains("map-mode")) return null;
+    return visibleBins().find(b => b.uuid === focusedMapBinUuid && Number.isFinite(b.lat) && Number.isFinite(b.lon)) || null;
 }
-function createPopup(bin) {
-    return `<div class="bin-popup">
-        <div class="popup-title">Bin ${bin.bin}</div>
-        <div class="popup-location">${escapeHtml(bin.description)}</div>
-        <div class="last-reading">Zone: ${escapeHtml(getBinZone(bin.bin)?.name || "Unassigned")}</div>
-        <div class="last-reading">Last reading: ${formatReading(bin)} ${hasMissedReading(bin) ? "· Missed expected reading" : ""}</div>
-        <div class="last-reading audit-reading">Last update: ${escapeHtml(auditText(bin))}</div>
-        <div class="waste-row"><div class="waste-icon ${getStatusClass(bin.waste.landfill)}">🗑️</div><div>Landfill</div><strong>${bin.waste.landfill}%</strong></div>
-        <div class="waste-row"><div class="waste-icon ${getStatusClass(bin.waste.recycling)}">♻️</div><div>Recycling</div><strong>${bin.waste.recycling}%</strong></div>
-        <div class="waste-row"><div class="waste-icon ${getStatusClass(bin.waste.compost)}">🌱</div><div>Compost</div><strong>${bin.waste.compost}%</strong></div>
-        <div class="waste-row"><div class="waste-icon status-blue">🔋</div><div>Battery</div><strong>${bin.battery}%</strong></div>
-        <div class="waste-row"><div>⏱</div><div>Predicted full</div><strong>${predictionText(bin)}</strong></div>
-        ${canAction("collect") ? `<button class="update-button" onclick="simulateCollection(${bin.bin})">Simulate Collection</button>` : ""}
-    </div>`;
-}
-function simulateCollection(binNumber) {
-    const bin = bins.find(item => item.bin === binNumber);
-    if (!canAction("collect") || !canSeeBin(bin)) { showToast("Collection is not permitted for this bin."); return; }
-    bin.waste = { landfill: 0, recycling: 0, compost: 0 };
-    bin.lastReading = new Date();
-    recordBinUpdate(bin, "Collection recorded");
+function clearMapBinFocus() {
+    if (!focusedMapBinUuid) return;
+    focusedMapBinUuid = null;
+    if (activePopup) { activePopup.remove(); activePopup = null; }
     refreshMapData();
-    renderAll();
-    if (activePopup) activePopup.setHTML(createPopup(bin));
-    showToast(`Bin ${bin.bin} marked collected in demo data.`);
 }
-function updateBin(binNumber) { simulateCollection(binNumber); }
-
-// ===============================
-// BIN MANAGEMENT
-// ===============================
-function setBinStatusFilter(value) {
-    const select = document.getElementById("binStatusFilter");
-    if (select) { select.value = value; renderBinsPage(); }
+function finishMapBinFocus() {
+    const bin = getFocusedMapBin();
+    if (!bin || !map || !map.getSource("bins")) return;
+    map.resize();
+    refreshMapData();
+    if (activePopup) activePopup.remove();
+    const center = [bin.lon, bin.lat];
+    map.easeTo({ center, zoom: 19, duration: 450 });
+    activePopup = new maplibregl.Popup({ offset: 12, maxWidth: "330px" })
+        .setLngLat(center).setHTML(createPopup(bin)).addTo(map);
+}
+function goToBinPin(id) {
+    if (!canPage("binsPage") || !canPage("mapPage")) return;
+    const bin = visibleBins().find(b => b.bin === id);
+    if (!bin || !Number.isFinite(bin.lat) || !Number.isFinite(bin.lon)) {
+        showToast("This bin does not have a valid map location.");
+        return;
+    }
+    if (typeof maplibregl === "undefined") { showToast("Map library unavailable. Check internet access."); return; }
+    if (zoneDraft) cancelZoneEditing();
+    if (mapSelectMode) { endMapSelect(); updateTaskControls(); }
+    focusedMapBinUuid = bin.uuid;
+    const version = sessionVersion;
+    showPage("mapPage");
+    // First visit is handled by the map load callback; an existing map just needs a resize.
+    if (map?.getSource("bins")) {
+        setTimeout(() => {
+            if (sessionVersion === version && focusedMapBinUuid === bin.uuid) finishMapBinFocus();
+        }, 120);
+    }
 }
 function renderBinsPage() {
     const search = (document.getElementById("binSearch")?.value || "").trim().toLowerCase();
     const filter = document.getElementById("binStatusFilter")?.value || "all";
     const zoneFilter = document.getElementById("binZoneFilter")?.value || "all";
-    let list = visibleBins().filter(bin => bin.bin.toString().includes(search) || bin.description.toLowerCase().includes(search));
+    let list = visibleBins().filter(bin => bin.name.toLowerCase().includes(search) || bin.uuid.includes(search) || bin.description.toLowerCase().includes(search));
     list = list.filter(bin => zoneFilter === "all" || (zoneFilter === "unassigned"
         ? !getBinZone(bin.bin)
         : zoneKey(getBinZone(bin.bin) || {id:""}) === zoneFilter));
@@ -1418,526 +343,30 @@ function renderBinsPage() {
         if (filter === "all") return true;
         if (filter === "inactive") return !bin.active;
         if (!bin.active) return false;
-        if (filter === "service") return ["nearly", "overflow"].includes(getWasteStatus(bin));
+        if (filter === "service") return needsCollection(bin);
         return getWasteStatus(bin) === filter;
     });
     document.getElementById("binResultsCount").textContent = `${list.length} bin${list.length === 1 ? "" : "s"}`;
     document.getElementById("binsTableBody").innerHTML = list.map(bin => {
         const status = bin.active ? getWasteStatus(bin) : "inactive";
         return `<tr>
-            <td><strong>#${bin.bin}</strong></td><td>${escapeHtml(bin.description)}</td>
+            <td><strong>${escapeHtml(bin.name)}</strong></td><td>${escapeHtml(bin.description)}</td>
             <td><span class="zone-table-label">${getBinZone(bin.bin) ? `<i class="zone-color-dot" style="background:${getBinZone(bin.bin).color}"></i>${escapeHtml(getBinZone(bin.bin).name)}` : "Unassigned"}</span></td>
             <td><span class="status-pill ${status}">${statusLabel(status)}</span></td>
-            <td>${bin.battery}%${isLowBattery(bin) ? " · Low" : ""}</td>
+            <td>${pct(bin.battery)}${isLowBattery(bin) ? " · Low" : ""}</td>
             <td>${formatReading(bin)}</td>
-            <td class="audit-cell"><strong>${escapeHtml(bin.lastAction || "No manual updates")}</strong>${bin.lastModifiedAt ? `${escapeHtml(bin.lastModifiedBy || "Unknown user")} · ${formatAuditTime(bin)}` : "—"}</td>
+            <td class="audit-cell"><strong>${escapeHtml(bin.lastAction || "Sensor update")}</strong>${bin.lastModifiedAt ? `${formatAuditTime(bin)}` : "—"}</td>
             <td>${bin.active ? "Active" : "Inactive"}</td>
             <td>
                 ${canAction("edit") ? `<button class="action-button" onclick="openEditBin(${bin.bin})">Edit</button>` : ""}
+                ${canPage("mapPage") ? `<button type="button" class="action-button" title="Show ${escapeHtml(bin.name)} on the map" onclick="goToBinPin(${bin.bin})">Go to pin</button>` : ""}
                 ${canAction("relocate") ? `<button class="action-button" onclick="openEditBin(${bin.bin}, true)">Relocate</button>` : ""}
                 ${canAction("deactivate") ? `<button class="action-button ${bin.active ? "danger" : ""}" onclick="toggleBinActive(${bin.bin})">${bin.active ? "Deactivate" : "Activate"}</button>` : ""}
                 ${canAction("delete") ? `<button class="action-button danger" onclick="deleteBin(${bin.bin})">Delete</button>` : ""}
-                ${!["add","edit","relocate","deactivate","delete"].some(canAction) ? `<span class="muted-text">View only</span>` : ""}
+                ${!canPage("mapPage") && !["add","edit","relocate","deactivate","delete"].some(canAction) ? `<span class="muted-text">View only</span>` : ""}
             </td></tr>`;
     }).join("") || `<tr><td colspan="9">No bins match these filters.</td></tr>`;
 }
-function updateBinZoneSelect(bin) {
-    const picker = document.getElementById("binAssignZone");
-    const selectZones = allowedZones();
-    picker.innerHTML = (isAdmin() ? `<option value="">Unassigned</option>` : "") + selectZones.map(zone => `<option value="${zone.id}">${escapeHtml(zone.name)}</option>`).join("");
-    const currentZone = bin && getBinZone(bin.bin);
-    picker.value = currentZone && selectZones.some(zone => zone.id === currentZone.id)
-        ? currentZone.id : (isAdmin() ? "" : selectZones[0]?.id || "");
-    const zoneField = document.getElementById("binZoneField");
-    zoneField.classList.toggle("hidden", !isAdmin() && !selectZones.length);
-    picker.disabled = !isAdmin() && !selectZones.length;
-}
-function assignBinZone(binNumber, zoneId) {
-    if (!isAdmin() && !employeePermissions.zoneIds.includes(zoneId)) return;
-    zones.forEach(zone => { zone.binIds = zone.binIds.filter(id => id !== binNumber); });
-    const target = zones.find(zone => zone.id === zoneId);
-    if (target) target.binIds.push(binNumber);
-    saveZonesToStorage();
-}
-function openAddBin() {
-    if (!canAction("add")) return;
-    if (!isAdmin() && !allowedZones().length) { showToast("Your account has no assigned zones."); return; }
-    binFormAction = "add";
-    document.getElementById("binNumberInput").disabled = false;
-    updateBinZoneSelect(null);
-    document.getElementById("binModalTitle").textContent = "Add Bin";
-    document.getElementById("binForm").reset();
-    document.getElementById("editingBinOriginal").value = "";
-    document.getElementById("sensorMaintenanceSection").classList.add("hidden");
-    document.getElementById("binAuditMeta").classList.add("hidden");
-    document.getElementById("sensorTestResult").classList.add("hidden");
-    document.getElementById("binModal").classList.remove("hidden");
-}
-function updateBinAuditMeta(bin) {
-    const auditMeta = document.getElementById("binAuditMeta");
-    if (!auditMeta || !bin) return;
-    auditMeta.innerHTML = bin.lastModifiedAt
-        ? `<strong>Last update:</strong> ${escapeHtml(bin.lastAction || "Updated")} · ${escapeHtml(bin.lastModifiedBy || "Unknown user")} · ${formatAuditTime(bin)}`
-        : `<strong>Last update:</strong> No manual updates yet`;
-    auditMeta.classList.remove("hidden");
-}
-
-function openEditBin(binNumber, relocateOnly = false) {
-    const bin = bins.find(item => item.bin === binNumber);
-    binFormAction = relocateOnly ? "relocate" : "edit";
-    if (!canAction(binFormAction) || !canSeeBin(bin)) return;
-    document.getElementById("binNumberInput").disabled = relocateOnly;
-    updateBinZoneSelect(bin);
-    document.getElementById("binModalTitle").textContent = relocateOnly ? `Relocate Bin ${bin.bin}` : `Edit Bin ${bin.bin}`;
-    document.getElementById("editingBinOriginal").value = bin.bin;
-    document.getElementById("binNumberInput").value = bin.bin;
-    document.getElementById("binLocationInput").value = bin.description;
-    document.getElementById("binLatInput").value = bin.lat;
-    document.getElementById("binLonInput").value = bin.lon;
-
-    updateBinAuditMeta(bin);
-
-    const maintenance = document.getElementById("sensorMaintenanceSection");
-    maintenance.classList.toggle("hidden", relocateOnly);
-    document.getElementById("sensorTestResult").classList.add("hidden");
-    if (!relocateOnly) updateEditSensorMaintenance(bin);
-
-    document.getElementById("binModal").classList.remove("hidden");
-}
-function closeBinModal() { document.getElementById("binModal").classList.add("hidden"); }
-function closeModalFromBackdrop(event) { if (event.target.id === "binModal") closeBinModal(); }
-
-function getEditingBin() {
-    const original = Number(document.getElementById("editingBinOriginal").value);
-    const bin = bins.find(item => item.bin === original);
-    return canAction("edit") && canSeeBin(bin) ? bin : null;
-}
-
-function updateEditSensorMaintenance(bin) {
-    if (!bin) return;
-    const batteryLevel = document.getElementById("editBatteryLevel");
-    const lastReading = document.getElementById("editLastReading");
-    const health = document.getElementById("editSensorHealth");
-
-    batteryLevel.textContent = `${bin.battery}%${isLowBattery(bin) ? " · Low" : ""}`;
-    lastReading.textContent = formatReading(bin);
-    health.textContent = hasMissedReading(bin) ? "Missed reading" : "On schedule";
-    health.className = `sensor-health-badge ${hasMissedReading(bin) ? "warning" : "ok"}`;
-}
-
-function replaceEditingBinBattery() {
-    const bin = getEditingBin();
-    if (!bin) return;
-
-    bin.battery = 100;
-    recordBinUpdate(bin, "Battery replaced");
-    updateBinAuditMeta(bin);
-    updateEditSensorMaintenance(bin);
-    refreshMapData();
-    renderAll();
-    renderBinsPage();
-    showToast(`Battery replaced for Bin ${bin.bin}. Battery level reset to 100%.`);
-}
-
-function testEditingBinSensor() {
-    const bin = getEditingBin();
-    if (!bin) return;
-
-    if (!bin.active) {
-        showToast(`Bin ${bin.bin} is inactive. Activate it before testing the sensor.`);
-        return;
-    }
-
-    // Demo-only sensor test: create a fresh reading close to the current values,
-    // then timestamp it as received now. The real version will request an actual
-    // reading from the backend/sensor and display that response here.
-    const jitterReading = value => Math.max(0, Math.min(100, value + randomInt(-4, 4)));
-    bin.waste = {
-        landfill: jitterReading(bin.waste.landfill),
-        recycling: jitterReading(bin.waste.recycling),
-        compost: jitterReading(bin.waste.compost)
-    };
-    bin.lastReading = new Date();
-    recordBinUpdate(bin, "Sensor test initiated");
-    updateBinAuditMeta(bin);
-
-    updateEditSensorMaintenance(bin);
-    refreshMapData();
-    renderAll();
-    renderBinsPage();
-
-    const result = document.getElementById("sensorTestResult");
-    result.innerHTML = `<strong>Test passed — fresh reading received.</strong><span>Landfill ${bin.waste.landfill}% · Recycling ${bin.waste.recycling}% · Compost ${bin.waste.compost}% · Just now</span>`;
-    result.classList.remove("hidden");
-    showToast(`Sensor test passed for Bin ${bin.bin}.`);
-}
-function saveBinForm(event) {
-    event.preventDefault();
-    if (!canAction(binFormAction)) return;
-    const original = document.getElementById("editingBinOriginal").value;
-    const binNumber = Number(document.getElementById("binNumberInput").value);
-    const description = document.getElementById("binLocationInput").value.trim();
-    const lat = Number(document.getElementById("binLatInput").value);
-    const lon = Number(document.getElementById("binLonInput").value);
-    const selectedZone = document.getElementById("binAssignZone").value;
-    if ((!isAdmin() && !employeePermissions.zoneIds.includes(selectedZone)) || (selectedZone && !zones.some(z => z.id === selectedZone))) {
-        showToast("Select a zone assigned to your account."); return;
-    }
-    const conflict = bins.find(bin => bin.bin === binNumber && String(bin.bin) !== original);
-    if (conflict) { showToast(`Bin ${binNumber} already exists.`); return; }
-    if (original) {
-        const bin = bins.find(item => item.bin === Number(original));
-        if (!canSeeBin(bin)) return;
-        if (binFormAction === "relocate" && binNumber !== Number(original)) return;
-        bin.bin = binNumber; bin.description = description; bin.lat = lat; bin.lon = lon;
-        updateZoneBinNumber(original, binNumber);
-        assignBinZone(binNumber, selectedZone);
-        recordBinUpdate(bin, "Bin details updated");
-        showToast(`Bin ${binNumber} updated.`);
-    } else {
-        const newBin = { bin: binNumber, description, lat, lon, waste: {landfill:0,recycling:0,compost:0}, battery:100, lastReading:new Date(), active:true, fillRate:2.5, averageReadingIntervalMinutes:60, weeklyPickups:7 };
-        recordBinUpdate(newBin, "Bin added");
-        bins.push(newBin);
-        assignBinZone(binNumber, selectedZone);
-        showToast(`Bin ${binNumber} added.`);
-    }
-    closeBinModal(); renderZoneControls(); refreshMapData(); renderAll(); renderBinsPage();
-}
-function toggleBinActive(binNumber) {
-    const bin = bins.find(item => item.bin === binNumber);
-    if (!canAction("deactivate") || !canSeeBin(bin)) return;
-    bin.active = !bin.active;
-    recordBinUpdate(bin, bin.active ? "Bin activated" : "Bin deactivated");
-    refreshMapData(); renderAll(); renderBinsPage();
-    showToast(`Bin ${bin.bin} ${bin.active ? "activated" : "deactivated"}.`);
-}
-
-function deleteBin(binNumber) {
-    const bin = bins.find(item => item.bin === binNumber);
-    if (!canAction("delete") || !canSeeBin(bin)) return;
-    if (!window.confirm(`Delete Bin ${binNumber} from this demo session?`)) return;
-    bins.splice(bins.indexOf(bin), 1);
-    zones.forEach(zone => { zone.binIds = zone.binIds.filter(id => id !== binNumber); });
-    saveZonesToStorage();
-    if (activePopup) { activePopup.remove(); activePopup = null; }
-    renderZoneControls();
-    refreshMapData();
-    renderAll();
-    renderBinsPage();
-    showToast(`Bin ${binNumber} removed from this demo session.`);
-}
-
-// ===============================
-// ANALYTICS + EXPORT
-// ===============================
-let analyticsRange = "month";
-let analyticsMonth = "2026-10"; // Show the most recent complete demo month first.
-
-function clampPercent(value) {
-    return Math.max(0, Math.min(100, Math.round(value)));
-}
-
-// Fixed, reproducible demo readings for every day of September and October 2026.
-// These are simulated historical averages, not real sensor or backend readings.
-function buildDemoHistory() {
-    const history = {};
-    for (const [monthKey, days, monthOffset] of [["2026-09", 30, 0], ["2026-10", 31, 30]]) {
-        history[monthKey] = Array.from({length: days}, (_, index) => {
-            const day = index + 1;
-            const t = monthOffset + index;
-            return {
-                day,
-                landfill: clampPercent(54 + (monthOffset ? 3 : 0) + 10 * Math.sin(t * 0.33) + 6 * Math.sin(t * 0.92)),
-                recycling: clampPercent(46 + (monthOffset ? 2 : 0) + 9 * Math.sin(t * 0.25 + 1.2) + 5 * Math.cos(t * 0.81)),
-                compost: clampPercent(49 + (monthOffset ? 4 : 0) + 8 * Math.cos(t * 0.29 + 0.5) + 6 * Math.sin(t * 0.77))
-            };
-        });
-    }
-    return history;
-}
-
-const demoFillHistory = buildDemoHistory();
-function getVisibleDemoHistory() {
-    if (isAdmin()) return demoFillHistory;
-    const scoped = activeBins();
-    const history = {};
-    for (const [month, dayCount, offset] of [["2026-09",30,0], ["2026-10",31,30]]) {
-        history[month] = Array.from({length:dayCount}, (_,idx) => {
-            if (!scoped.length) return null;
-            const t = idx + offset;
-            const row = {day:idx + 1};
-            for (const type of ["landfill","recycling","compost"]) {
-                const shift = type === "landfill" ? 0 : type === "recycling" ? 1.3 : 2.6;
-                row[type] = Math.round(scoped.reduce((sum,bin) =>
-                    sum + clampPercent(bin.waste[type] + 11*Math.sin(t*.34 + bin.bin*.21 + shift)
-                    + 5*Math.cos(t*.77 + bin.bin*.07 + shift)), 0) / scoped.length);
-            }
-            return row;
-        });
-    }
-    return history;
-}
-const demoHistoryMonths = {
-    "2026-09": {label: "September 2026", short: "Sep"},
-    "2026-10": {label: "October 2026", short: "Oct"}
-};
-
-function setAnalyticsMonth(value) {
-    if (!Object.prototype.hasOwnProperty.call(demoFillHistory, value)) return;
-    analyticsMonth = value;
-    analyticsRange = "month";
-    renderFillHistoryChart();
-}
-
-function setAnalyticsRange(range) {
-    analyticsRange = range === "year" ? "year" : "month";
-    renderFillHistoryChart();
-}
-
-function renderFillHistoryChart() {
-    const chart = document.getElementById("fillHistoryChart");
-    if (!chart) return;
-
-    const monthButton = document.getElementById("monthRangeButton");
-    const yearButton = document.getElementById("yearRangeButton");
-    const rangeLabel = document.getElementById("historyRangeLabel");
-    const availabilityNote = document.getElementById("historyAvailabilityNote");
-
-    monthButton?.classList.toggle("active", analyticsRange === "month");
-    yearButton?.classList.toggle("active", analyticsRange === "year");
-
-    const monthSelect = document.getElementById("historyMonthSelect");
-    if (monthSelect) {
-        monthSelect.value = analyticsMonth;
-        monthSelect.classList.toggle("hidden", analyticsRange === "year");
-    }
-
-    const monthInfo = demoHistoryMonths[analyticsMonth];
-    const displayedHistory = getVisibleDemoHistory();
-    let labels = [];
-    let rows = [];
-    let activeIndexes = [];
-
-    if (analyticsRange === "month") {
-        rows = displayedHistory[analyticsMonth];
-        labels = rows.map((row,idx) => String(idx + 1));
-        activeIndexes = rows.flatMap((row,index) => row ? [index] : []);
-        if (rangeLabel) rangeLabel.textContent = monthInfo.label;
-        if (availabilityNote) availabilityNote.textContent = `Showing simulated ${isAdmin() ? "campus-wide" : "assigned-zone"} averages for ${monthInfo.label}. These are demo values, not stored sensor readings.${!activeBins().length ? " No bins are available for this account." : ""}`;
-    } else {
-        labels = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-        const monthlyAverages = [displayedHistory["2026-09"], displayedHistory["2026-10"]].map(days => {
-            const available = days.filter(Boolean);
-            if (!available.length) return null;
-            return Object.fromEntries(["landfill","recycling","compost"].map(type =>
-                [type, Math.round(available.reduce((sum, row) => sum + row[type], 0) / available.length)]));
-        });
-        rows = labels.map((_, index) => index === 8 ? monthlyAverages[0] : index === 9 ? monthlyAverages[1] : null);
-        activeIndexes = [8,9].filter(index => rows[index]);
-        if (rangeLabel) rangeLabel.textContent = "2026";
-        if (availabilityNote) availabilityNote.textContent = `September and October show simulated ${isAdmin() ? "campus-wide" : "assigned-zone"} monthly averages. Other months have no demo history.`;
-    }
-
-    const width = 1000;
-    const height = 350;
-    const margin = {left: 58, right: 22, top: 24, bottom: 54};
-    const plotWidth = width - margin.left - margin.right;
-    const plotHeight = height - margin.top - margin.bottom;
-    const x = index => labels.length === 1 ? margin.left + plotWidth / 2 : margin.left + (index / (labels.length - 1)) * plotWidth;
-    const y = value => margin.top + ((100 - value) / 100) * plotHeight;
-    const step = labels.length > 1 ? plotWidth / (labels.length - 1) : plotWidth;
-
-    const gridValues = [0,25,50,75,100];
-    const grid = gridValues.map(value => `
-        <line x1="${margin.left}" y1="${y(value)}" x2="${width-margin.right}" y2="${y(value)}" class="chart-grid-line" />
-        <text x="${margin.left-12}" y="${y(value)+4}" text-anchor="end" class="chart-y-label">${value}%</text>
-    `).join("");
-
-    const noDataRects = rows.map((row,index) => {
-        if (row) return "";
-        const rectX = Math.max(margin.left, x(index) - step/2);
-        const rectRight = Math.min(width-margin.right, x(index) + step/2);
-        return `<rect x="${rectX}" y="${margin.top}" width="${Math.max(0,rectRight-rectX)}" height="${plotHeight}" class="chart-no-data-slot" />`;
-    }).join("");
-
-    const labelIndexes = analyticsRange === "month"
-        ? new Set([0, 4, 9, 14, 19, 24, labels.length - 1])
-        : new Set(labels.map((_, i) => i));
-
-    const xLabels = labels.map((label,index) => {
-        if (!labelIndexes.has(index)) return "";
-        const available = activeIndexes.includes(index);
-        return `<text x="${x(index)}" y="${height-20}" text-anchor="middle" class="chart-x-label ${available ? "has-data" : "no-data"}">${label}</text>`;
-    }).join("");
-
-    const series = [
-        {key:"landfill", label:"Landfill", className:"line-landfill"},
-        {key:"recycling", label:"Recycling", className:"line-recycling"},
-        {key:"compost", label:"Compost", className:"line-compost"}
-    ];
-
-    const seriesSvg = series.map(seriesItem => {
-        const points = rows.map((row,index) => row ? {index, value:row[seriesItem.key]} : null).filter(Boolean);
-        const polyline = points.length > 1
-            ? `<polyline points="${points.map(point => `${x(point.index)},${y(point.value)}`).join(" ")}" class="chart-series ${seriesItem.className}" />`
-            : "";
-        const dots = points.map(point => `
-            <g>
-                <circle cx="${x(point.index)}" cy="${y(point.value)}" r="4.5" class="chart-point ${seriesItem.className}" />
-                <title>${seriesItem.label}: ${point.value}% · ${analyticsRange === "month" ? `${monthInfo.short} ${point.index + 1}, 2026` : labels[point.index] + " 2026"}</title>
-            </g>
-        `).join("");
-        return polyline + dots;
-    }).join("");
-
-    chart.innerHTML = `
-        <svg viewBox="0 0 ${width} ${height}" class="history-svg" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-            ${noDataRects}
-            ${grid}
-            ${seriesSvg}
-            ${xLabels}
-            <text x="18" y="${margin.top + plotHeight/2}" transform="rotate(-90 18 ${margin.top + plotHeight/2})" text-anchor="middle" class="chart-axis-title">Average fill</text>
-        </svg>
-    `;
-}
-
-function renderAnalytics() {
-    const active = activeBins();
-    const averageWeeklyPickups = active.length
-        ? Math.round(active.reduce((sum, bin) => sum + bin.weeklyPickups, 0) / active.length)
-        : 0;
-    document.getElementById("collectionFrequency").textContent = averageWeeklyPickups;
-
-    const statuses = ["empty", "partial", "nearly", "overflow"];
-    const total = Math.max(active.length, 1);
-    document.getElementById("distributionBars").innerHTML = statuses.map(status => {
-        const count = active.filter(bin => getWasteStatus(bin) === status).length;
-        const pct = Math.round(count / total * 100);
-        return `<div class="distribution-row"><span>${statusLabel(status)}</span><div class="distribution-track"><i style="width:${pct}%;background:${statusColor(status)}"></i></div><strong>${pct}%</strong></div>`;
-    }).join("");
-
-    renderFillHistoryChart();
-}
-function exportData() {
-    if (!canPage("analyticsPage")) return;
-    const header = ["bin","location","latitude","longitude","landfill_pct","recycling_pct","compost_pct","highest_fill_pct","status","battery_pct","last_reading","last_modified_at","last_modified_by","last_action","avg_reading_interval_min","active","missed_expected_reading"];
-    const rows = visibleBins().map(bin => [bin.bin, bin.description, bin.lat, bin.lon, bin.waste.landfill, bin.waste.recycling, bin.waste.compost, getHighestFill(bin), getWasteStatus(bin), bin.battery, bin.lastReading.toISOString(), bin.lastModifiedAt ? new Date(bin.lastModifiedAt).toISOString() : "", bin.lastModifiedBy || "", bin.lastAction || "", bin.averageReadingIntervalMinutes, bin.active, hasMissedReading(bin)]);
-    const csv = [header, ...rows].map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(",")).join("\n");
-    const blob = new Blob([csv], {type: "text/csv;charset=utf-8;"});
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url; link.download = `csus-bin-data-${new Date().toISOString().slice(0,10)}.csv`;
-    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
-    showToast("CSV export created.");
-}
-
-// ===============================
-// ALERTS + NOTIFICATION SETTINGS
-// ===============================
-let pushPublicKey = null;
-
-function urlBase64ToUint8Array(base64String) {
-    const padding = "=".repeat((4 - base64String.length % 4) % 4);
-    const base64 = (base64String + padding)
-        .replace(/-/g, "+")
-        .replace(/_/g, "/");
-    return Uint8Array.from(atob(base64), character => character.charCodeAt(0));
-}
-
-async function enableBrowserNotifications() {
-    const status = document.getElementById("pushStatus");
-    if (!isAdmin()) {
-        status.textContent = "Employee push subscriptions require backend zone filtering. Use this page for scoped demo alerts.";
-        return;
-    }
-
-    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-        status.textContent = "This browser does not support push notifications.";
-        return;
-    }
-
-    if (!window.isSecureContext) {
-        status.textContent = "Push notifications require HTTPS (localhost is allowed for development).";
-        return;
-    }
-
-    const permission = await Notification.requestPermission();
-    if (permission !== "granted") {
-        status.textContent = "Notification permission was not granted.";
-        return;
-    }
-
-    try {
-        const keyResponse = await fetch("/api/push/public-key");
-        if (!keyResponse.ok) throw new Error("VAPID public key is unavailable");
-        pushPublicKey = (await keyResponse.text()).trim();
-        if (!pushPublicKey) throw new Error("VAPID public key is not configured");
-
-        const registration = await navigator.serviceWorker.register("/sw.js");
-        let subscription = await registration.pushManager.getSubscription();
-
-        if (!subscription) {
-            subscription = await registration.pushManager.subscribe({
-                userVisibleOnly: true,
-                applicationServerKey: urlBase64ToUint8Array(pushPublicKey)
-            });
-        }
-
-        const saveResponse = await fetch("/api/push/subscribe", {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify(subscription)
-        });
-        if (!saveResponse.ok) throw new Error("Subscription could not be saved");
-
-        status.textContent = "Browser notifications are enabled on this device.";
-        showToast("Browser notifications enabled.");
-    } catch (error) {
-        console.error("Push notification setup failed", error);
-        status.textContent = "Could not enable browser notifications. Check the backend and HTTPS setup.";
-    }
-}
-
-function renderAlerts() {
-    const active = activeBins();
-    const collection = active.filter(bin => ["nearly", "overflow"].includes(getWasteStatus(bin)));
-    const battery = active.filter(isLowBattery);
-    const offline = active.filter(hasMissedReading);
-    document.getElementById("alertOverflowCount").textContent = collection.length;
-    document.getElementById("alertBatteryCount").textContent = battery.length;
-    document.getElementById("alertOfflineCount").textContent = offline.length;
-
-    const alerts = [
-        ...offline.map(bin => ({priority:0, color:"#fb7185", title:`Bin ${bin.bin} missed expected reading`, detail:`Expected about every ${bin.averageReadingIntervalMinutes} min · last reading ${formatReading(bin)}`, time:formatReading(bin)})),
-        ...collection.map(bin => ({priority:1, color:statusColor(getWasteStatus(bin)), title:`Bin ${bin.bin} ${statusLabel(getWasteStatus(bin)).toLowerCase()}`, detail:`${getHighestFill(bin)}% highest compartment · ${escapeHtml(bin.description)}`, time:predictionText(bin)})),
-        ...battery.map(bin => ({priority:2, color:"#fbbf24", title:`Bin ${bin.bin} low battery`, detail:`Battery at ${bin.battery}% · ${escapeHtml(bin.description)}`, time:"Maintenance"}))
-    ].sort((a,b) => a.priority - b.priority).slice(0, 18);
-    document.getElementById("activeAlertsList").innerHTML = alerts.length ? alerts.map(alert => `<div class="alert-item"><i style="background:${alert.color}"></i><div><strong>${alert.title}</strong><small>${alert.detail}</small></div><time>${alert.time}</time></div>`).join("") : `<div class="compact-item"><span>No active alerts.</span></div>`;
-}
-function saveNotificationSettings() {
-    const email = document.getElementById("emailNotifications").checked;
-    const text = document.getElementById("textNotifications").checked;
-    const prediction = document.getElementById("predictionNotifications").checked;
-    localStorage.setItem(`csusNotificationPreferences:${currentUser?.email}`, JSON.stringify({email, text, prediction}));
-    showToast("Notification preferences saved locally. Backend delivery is not connected yet.");
-}
-function loadNotificationSettings() {
-    document.getElementById("emailNotifications").checked = true;
-    document.getElementById("textNotifications").checked = false;
-    document.getElementById("predictionNotifications").checked = true;
-    try {
-        const saved = JSON.parse(localStorage.getItem(`csusNotificationPreferences:${currentUser?.email}`));
-        if (!saved) return;
-        document.getElementById("emailNotifications").checked = !!saved.email;
-        document.getElementById("textNotifications").checked = !!saved.text;
-        document.getElementById("predictionNotifications").checked = !!saved.prediction;
-    } catch (_) {}
-}
-
-// ===============================
-// UI UTILITIES + INITIAL RENDER
-// ===============================
-let toastTimer;
 function showToast(message) {
     const toast = document.getElementById("toast");
     toast.textContent = message;
@@ -1945,12 +374,459 @@ function showToast(message) {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.add("hidden"), 2600);
 }
-function renderAll() { renderOverview(); renderAnalytics(); renderAlerts(); }
+function renderOverview() {
+    const active = activeBins();
+    const counts = { empty: 0, partial: 0, nearly: 0, overflow: 0 };
+    active.forEach(bin => { const status=getWasteStatus(bin); if (status in counts) counts[status]++; });
 
-document.addEventListener("DOMContentLoaded", () => {
-    loadEmployeePermissions();
-    loadDemoSession();
-    loadNotificationSettings();
-    loadZonesFromStorage();
-    refreshAccountViews();
-});
+    document.getElementById("emptyCount").textContent = counts.empty;
+    document.getElementById("partialCount").textContent = counts.partial;
+    document.getElementById("nearlyCount").textContent = counts.nearly;
+    document.getElementById("overflowCount").textContent = counts.overflow;
+    ["empty", "partial", "nearly", "overflow"].forEach(status => renderZoneStatusDetails(status, active));
+    document.getElementById("needsCollectionCount").textContent = active.filter(needsCollection).length;
+    document.getElementById("lowBatteryCount").textContent = active.filter(isLowBattery).length;
+    document.getElementById("offlineCount").textContent = alerts===null && !priorityLoaded ? "—" : active.filter(hasMissedReading).length;
+    document.getElementById("activeBinCount").textContent = `${active.length} active bins · ${active.filter(b => b.status === "NO_READING").length} without readings`;
+    document.getElementById("lastUpdated").textContent = `Updated ${new Date().toLocaleTimeString("en-US", {timeZone:"America/Los_Angeles", hour: "numeric", minute: "2-digit", timeZoneName:"short"})}`;
+
+    ["landfill", "recycling", "compost"].forEach(type => {
+        const average = calculateAverage(type, active);
+        document.getElementById(`${type}Average`).textContent = pct(average);
+        document.getElementById(`${type}Bar`).style.width = `${average ?? 0}%`;
+    });
+
+    const predictions = [...active]
+        .filter(bin => Number.isFinite(predictedHoursUntilFull(bin)))
+        .sort((a,b) => predictedHoursUntilFull(a) - predictedHoursUntilFull(b))
+        .slice(0, 5);
+    document.getElementById("predictionList").innerHTML = predictions.length ? predictions.map(bin => `
+        <div class="compact-item">
+            <div><strong>${escapeHtml(bin.name)}</strong><small>${escapeHtml(bin.description)}</small></div>
+            <div class="compact-item-right"><strong>${predictionText(bin)}</strong><small>${pct(getHighestFill(bin))} full</small></div>
+        </div>`).join("") : `<div class="compact-item"><span>No reliable prediction data available.</span></div>`;
+
+    const priority = [...active]
+        .filter(needsCollection)
+        .sort((a,b) => collectionRank(a)-collectionRank(b) || (getHighestFill(b)??-1)-(getHighestFill(a)??-1) || a.priorityIndex-b.priorityIndex)
+        .slice(0, 8);
+    document.getElementById("priorityBinsBody").innerHTML = priority.length ? priority.map(bin => `
+        <tr>
+            <td><strong>${escapeHtml(bin.name)}</strong></td>
+            <td>${escapeHtml(bin.description)}</td>
+            <td><span class="status-pill ${getWasteStatus(bin)}">${pct(getHighestFill(bin))} · ${statusLabel(getWasteStatus(bin))}</span></td>
+            <td>${pct(bin.battery)}${isLowBattery(bin) ? " · Low" : ""}</td>
+            <td class="${hasMissedReading(bin) ? "sensor-offline" : "sensor-online"}">${sensorLabel(bin)}</td>
+            <td>${predictionText(bin)}</td>
+            <td><span class="zone-table-label">${escapeHtml(formatBinZone(bin))}</span></td>
+        </tr>`).join("") : `<tr><td colspan="7">No bins currently recommended for collection.</td></tr>`;
+}
+
+// Live same-origin API. The server, not the browser, determines permissions.
+const $ = id => document.getElementById(id);
+const bins = [];
+let currentUser = null, csrf = null, sessionVersion = 0, refreshRunning = false, busy = false;
+let employeePermissions = {actions:{}, zoneIds:[]};
+const actionFields = {collect:'canCollect',add:'canAdd',edit:'canEdit',relocate:'canRelocate',deactivate:'canDeactivate',delete:'canDelete'};
+const zoneDefinitions = [{id:'z1',name:'Zone 1',color:'#c084fc'},{id:'z2',name:'Zone 2',color:'#f59e0b'}];
+let zones = [], zoneDraft = null, zoneVisibilityAll = true, visibleZoneKeys = new Set(), suppressMapClickUntil = 0;
+let map, mapInitialized = false, activePopup = null, lowBatteryOnly = false;
+let focusedMapBinUuid = null;
+const mapFilterState = {overflow:true,nearly:true,partial:true,empty:true,unknown:true};
+let toastTimer, binFormAction='add', alerts = null, priorityLoaded=false, dailyCollections=null, users=[], accessDraft=null, accessEmail=null, accessVersion=0;
+let analyticsRange='month', historyVersion=0, historyRows=null;
+const ids = new Map(); let nextId=1;
+function isAdmin(){return currentUser?.role==='admin';}
+const pageFields={overviewPage:'overview',mapPage:'map',binsPage:'bins',analyticsPage:'analytics',alertsPage:'alerts',tasksPage:'tasks'};
+const pageLabels={overview:'Overview',map:'Map',bins:'Bins',analytics:'Analytics',alerts:'Alerts',tasks:'Collection Checklist'};
+function canPage(page){return !!currentUser && (page==='permissionsPage'?isAdmin():!!pageFields[page]&&(isAdmin()||(employeePermissions.pages||[]).includes(pageFields[page])));}
+function canLoadBins(){return ['overviewPage','mapPage','binsPage','analyticsPage','tasksPage'].some(canPage);}
+function defaultPage(){return (isAdmin()?['overviewPage','tasksPage','mapPage','binsPage','alertsPage','analyticsPage']:['tasksPage','mapPage','overviewPage','binsPage','alertsPage','analyticsPage']).find(canPage);}
+function ensurePage(initial=false){const active=document.querySelector('.page:not(.hidden)');if(!initial&&active&&canPage(active.id))return;const target=defaultPage();if(target){showPage(target);return;}document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));$('noAccessPage').classList.remove('hidden');document.body.classList.remove('map-mode');}
+function canAction(action){return !!currentUser && (isAdmin()||(employeePermissions.actions[action]===true && (action==='collect'?(canPage('mapPage')||canPage('tasksPage')):canPage('binsPage'))));}
+function allowedZones(){return isAdmin()?zones:zones.filter(z=>employeePermissions.zoneIds.includes(z.id));}
+function canSeeBin(b){return !!currentUser && !!b && (isAdmin()||allowedZones().some(z=>z.name===b.zone));}
+function visibleBins(){return bins.filter(canSeeBin);}
+function activeBins(){return visibleBins().filter(b=>b.active);}
+function zoneKey(z){return `zone:${z.id}`;}
+function getBinZone(id){return zones.find(z=>z.binIds.includes(Number(id)))||null;}
+function formatBinZone(b){return getBinZone(b.bin)?.name||'Unassigned';}
+function escapeHtml(v){return String(v??'').replace(/[&<>'"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'})[ch]);}
+function pct(n){return n==null||!Number.isFinite(n)?'—':`${Math.round(n*10)/10}%`;}
+function getHighestFill(b){return b.highestFill;}
+function needsCollection(b){return !!b.active && b.highestFill!=null && b.highestFill>=80;}
+function collectionRank(b){return b.highestFill>=95?0:b.highestFill>=80?1:2;}
+function getWasteStatus(b){return ({EMPTY:'empty',PARTIALLY_FULL:'partial',NEAR_FULL:'nearly',FULL:'overflow',INACTIVE:'inactive',NO_READING:'unknown'})[b.status]||'unknown';}
+function statusLabel(s){return ({overflow:'Full / urgent',nearly:'Nearly Full',partial:'Partially Full',empty:'Empty',inactive:'Inactive',unknown:'No reading'})[s]||s;}
+function statusColor(s){return ({overflow:'#fb7185',nearly:'#fbbf24',partial:'#38bdf8',empty:'#4ade80'})[s]||'#94a3b8';}
+function isLowBattery(b){return b.battery!=null&&b.battery<=20;}
+function hasMissedReading(b){return b.priority?.sensorStatus==='STALE'||(alerts||[]).some(a=>a.binUuid===b.uuid&&a.alertType==='missed_reading');}
+function sensorLabel(b){if(!b.sensorUuid)return 'No sensor assigned'; if(hasMissedReading(b))return 'Missed reading'; if(!b.lastReading)return 'No reading'; return b.priority?.sensorStatus==='CURRENT'?'On schedule':b.priority?.sensorStatus==='LAST_KNOWN'?'Last known reading':(b.priority?.sensorStatus||'Reading available').replaceAll('_',' ').toLowerCase();}
+function calculateAverage(type,list=activeBins()){const vals=list.map(b=>b.waste[type]).filter(Number.isFinite);return vals.length?Math.round(vals.reduce((a,b)=>a+b,0)/vals.length):null;}
+function predictedHoursUntilFull(b){return b.highestFill>=95?0:(b.priority?.prediction?.hoursUntilFull??Infinity);}
+function predictionText(b){const hours=predictedHoursUntilFull(b);if(!Number.isFinite(hours))return b.priority?.prediction?.state==='AWAITING_READING_AFTER_COLLECTION'?'Awaiting reading':'Unavailable';if(hours<=0)return 'Full now';if(hours<1)return `${Math.max(1,Math.round(hours*60))} min`;if(hours<24)return `~${Math.round(hours)} hr`;return `~${Math.round(hours/24)} d`;}
+// Only format timestamps that include a UTC offset. The API supplies these separately.
+const pacificFormatter=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+function formatPacific(value){if(!value)return '—';if(typeof value==='string'&&!/(?:Z|[+-]\d{2}:\d{2})$/i.test(value))return 'Time unavailable';const date=new Date(value);return Number.isFinite(date.getTime())?pacificFormatter.format(date):'Time unavailable';}
+function formatReading(b){return b.lastReading?escapeHtml(formatPacific(b.lastReadingInstant)):'No reading';}
+function formatAuditTime(b){return b.lastUpdate?escapeHtml(formatPacific(b.lastUpdateInstant)):'—';}
+function getStatusClass(n){return n==null?'status-blue':n>=95?'status-red':n>=80?'status-yellow':n>0?'status-blue':'status-green';}
+function applyAccess(a){employeePermissions={actions:Object.fromEntries(Object.entries(actionFields).map(([k,v])=>[k,!!a[v]])),zoneIds:zoneDefinitions.filter(z=>(a.zones||[]).includes(z.name)).map(z=>z.id),pages:a.pages||[]};}
+async function getCsrf(){const r=await fetch('/api/auth/csrf',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('Cannot obtain security token (HTTP '+r.status+'). Check API proxy.');csrf=await r.json();return csrf;}
+class ApiError extends Error {constructor(status,message){super(message);this.status=status;}}
+async function api(path,{method='GET',body,form=false,allow401=false,blob=false}={}){
+ const headers={Accept:blob?'text/csv':'application/json'};if(!['GET','HEAD'].includes(method)){if(!csrf)await getCsrf();headers[csrf.headerName]=csrf.token;}
+ if(body!==undefined)headers['Content-Type']=form?'application/x-www-form-urlencoded':'application/json';
+ const r=await fetch(path,{method,headers,credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(45000),body:body===undefined?undefined:form?new URLSearchParams(body):JSON.stringify(body)});
+ if(!r.ok){let msg='HTTP '+r.status;try{const j=await r.json();msg=j.message||j.error||msg;}catch(_){}if(r.status===401&&!allow401&&currentUser)clearSession();throw new ApiError(r.status,r.status===403?'Access denied or security token expired. Refresh and retry.':msg);}
+ if(r.status===204)return null;if(blob)return r.blob();const type=r.headers.get('content-type')||'';if(!type.includes('json'))throw Error('Expected JSON from API. Check the reverse proxy for '+path);return r.json();
+}
+function clearSession(){focusedMapBinUuid=null;resetFieldWorkflow();sessionVersion++;historyVersion++;accessVersion++;currentUser=null;csrf=null;bins.length=0;ids.clear();nextId=1;zones=[];alerts=null;priorityLoaded=false;dailyCollections=null;users=[];accessDraft=null;accessEmail=null;employeePermissions={actions:{},zoneIds:[]};historyRows=null;zoneDraft=null;zoneVisibilityAll=true;visibleZoneKeys.clear();if(activePopup){activePopup.remove();activePopup=null;}['binModal','zoneNameModal','userModal','profileModal','passwordModal','zoneEditor'].forEach(hideModal);document.querySelectorAll('.page').forEach(el=>el.classList.add('hidden'));document.body.classList.remove('map-mode');if(map){map.remove();map=null;mapInitialized=false;}['binsTableBody','priorityBinsBody','predictionList','activeAlertsList','fillHistoryChart','collectionDaily','routeList','usersTable','permissionsList','employeeZonePermissions','employeePicker','pagePermissionsList','taskList','taskCompletedList'].forEach(id=>{if($(id))$(id).replaceChildren();});['userForm','profileForm','emailForm','passwordForm','binForm'].forEach(id=>$(id)?.reset());applyRoleUI();}
+function applyRoleUI(){const name=$('currentUserName');name.textContent=currentUser?.displayName||'';name.classList.toggle('hidden',!currentUser?.displayName); $('currentUserEmail').textContent=currentUser?.email||'Not signed in';$('currentUserRole').textContent=!currentUser?'Not signed in':isAdmin()?'Administrator · Full access':'Employee · Assigned zones only';$('loginScreen').classList.toggle('hidden',!!currentUser);document.body.classList.toggle('auth-locked',!currentUser);document.querySelectorAll('.nav-link[data-page]').forEach(el=>el.classList.toggle('hidden',!canPage(el.dataset.page)));$('zoneAdminCard').classList.toggle('hidden',!isAdmin());$('addBinButton').classList.toggle('hidden',!canAction('add'));document.body.classList.toggle('employee-mode',!!currentUser&&!isAdmin());updateTaskControls();$('viewScopeNote').textContent=isAdmin()?'All campus bins · All zones':`Assigned zones: ${allowedZones().map(z=>z.name).join(', ')||'None'}`;}
+function adapt(b,rank,index){if(!ids.has(b.uuid))ids.set(b.uuid,nextId++);return {...b,bin:ids.get(b.uuid),name:b.name,description:b.description||'',waste:{landfill:b.fillLeft,recycling:b.fillRight,compost:b.fillCenter},priority:rank||null,priorityIndex:index??Infinity,lastModifiedAt:b.lastUpdate,lastAction:b.lastUpdate?'Sensor update':'No sensor update'};}
+function rebuildZones(){zones=zoneDefinitions.map(z=>({...z,binIds:bins.filter(b=>b.zone===z.name).map(b=>b.bin)}));}
+async function refreshData({initial=false}={}){if(!currentUser)return;while(refreshRunning){await new Promise(r=>setTimeout(r,100));if(!currentUser)return;}const version=sessionVersion;refreshRunning=true;try{
+ const access=await api('/api/auth/access');if(version!==sessionVersion)return;
+ const previousZones=employeePermissions.zoneIds.join(',');applyAccess(access);const raw=canLoadBins()?await api('/api/bins/dashboard'):[];if(version!==sessionVersion)return;if(previousZones!==employeePermissions.zoneIds.join(','))$('routeList').replaceChildren();bins.splice(0,bins.length,...raw.map(b=>adapt(b)).sort((a,b)=>a.name.localeCompare(b.name,'en',{numeric:true})));rebuildZones();applyRoleUI();
+ const wantPriority=['overviewPage','mapPage','tasksPage','analyticsPage'].some(canPage),wantAlerts=canPage('alertsPage'),wantAnalytics=canPage('analyticsPage');
+ const [p,a,c]=await Promise.allSettled([wantPriority?api('/api/analytics/priority'):Promise.resolve([]),wantAlerts?api('/api/alerts'):Promise.resolve([]),wantAnalytics?api('/api/analytics/collections?days=30'):Promise.resolve([])]);if(version!==sessionVersion)return;
+ priorityLoaded=p.status==='fulfilled';if(priorityLoaded){const index=new Map(p.value.map((v,i)=>[v.uuid,[v,i]]));bins.forEach(b=>{const pair=index.get(b.uuid);if(pair){b.priority=pair[0];b.priorityIndex=pair[1];}});}
+ alerts=a.status==='fulfilled'?a.value:null;dailyCollections=c.status==='fulfilled'?c.value:null;
+ renderZoneControls();renderAll();renderBinsPage();refreshMapData();if(activePopup){activePopup.remove();activePopup=null;}
+ pruneTasks();renderTasks();refreshMapData();ensurePage(initial);if(canPage('analyticsPage')&&!$('analyticsPage').classList.contains('hidden'))renderAnalytics();
+ if((wantPriority&&!priorityLoaded)||(wantAlerts&&alerts===null)||(wantAnalytics&&dailyCollections===null))showToast('Some report data could not be loaded. Unavailable values are shown as —.');
+ }catch(e){if(version===sessionVersion){bins.length=0;alerts=null;dailyCollections=null;priorityLoaded=false;rebuildZones();if(currentUser){renderZoneControls();renderAll();refreshMapData();for(const id of ["emptyCount","partialCount","nearlyCount","overflowCount","lowBatteryCount","offlineCount","needsCollectionCount"])$(id).textContent="—";$("lastUpdated").textContent="Data unavailable";$("activeBinCount").textContent="Bin data unavailable";$("binsTableBody").innerHTML='<tr><td colspan="9">Bin data unavailable. Retry or check the backend.</td></tr>';}if(initial)throw e;showToast('Refresh failed: '+e.message);}}finally{refreshRunning=false;}}
+async function loadSession(){const me=await api('/api/auth/me',{allow401:true});currentUser={email:me.email,role:me.roles.includes('ROLE_ADMIN')?'admin':'employee'};sessionVersion++;try{const profile=await api('/api/auth/profile');applyProfile(profile);}catch(e){if(!currentUser)throw e;showToast('Profile unavailable: '+e.message);}await refreshData({initial:true});}
+function loginError(message){$('loginError').textContent=message;$('loginError').classList.remove('hidden');}
+async function handleLogin(e){e.preventDefault();if(busy)return;busy=true;const button=e.target.querySelector('button[type=submit]');button.disabled=true;try{$('loginError').classList.add('hidden');await getCsrf();await api('/api/auth/login',{method:'POST',form:true,body:{email:$('loginEmail').value.trim().toLowerCase(),password:$('loginPassword').value},allow401:true});csrf=null;await loadSession();}catch(err){clearSession();loginError(err.status===401?'Invalid email or password.':'Sign-in failed: '+err.message);}finally{$('loginPassword').value='';button.disabled=false;busy=false;}}
+async function logoutUser(){if(busy)return;busy=true;try{await getCsrf();await api('/api/auth/logout',{method:'POST',allow401:true});clearSession();$('loginError').classList.add('hidden');}catch(e){if(e.status===401)clearSession();else showToast('Logout failed: '+e.message);}finally{busy=false;}}
+function renderAll(){renderOverview();renderAnalytics();renderAlerts();}
+function hideModal(id){$(id)?.classList.add('hidden');}
+function showModal(id){$(id)?.classList.remove('hidden');}
+async function changeEmail(e){e.preventDefault();if(!currentUser||busy)return;busy=true;try{const body=Object.fromEntries(new FormData(e.target));body.newEmail=body.newEmail.trim().toLowerCase();if(body.newEmail===currentUser.email){showToast('Enter a different email.');return;}await getCsrf();await api('/api/auth/email',{method:'POST',body});clearSession();$('loginEmail').value=body.newEmail;loginError('Email changed. Sign in with your new email.');}catch(err){showToast(err.message);}finally{e.target.reset();busy=false;}}
+function applyProfile(profile){if(!currentUser||profile.email!==currentUser.email)return;currentUser.displayName=profile.nickname||[profile.firstName,profile.lastName].filter(Boolean).join(' ');applyRoleUI();}
+async function openProfileDialog(){if(!currentUser||busy)return;busy=true;const version=sessionVersion;try{const profile=await api('/api/auth/profile');if(version!==sessionVersion)return;const form=$('profileForm');form.reset();$('emailForm').reset();$('profileEmail').value=profile.email;for(const key of ['firstName','lastName','nickname','phone','phone2'])form.elements.namedItem(key).value=profile[key]||'';applyProfile(profile);showModal('profileModal');}catch(e){showToast(e.message);}finally{busy=false;}}
+async function saveProfile(e){e.preventDefault();if(!currentUser||busy)return;busy=true;const version=sessionVersion;try{const body=Object.fromEntries(new FormData(e.target));await getCsrf();const profile=await api('/api/auth/profile',{method:'PUT',body});if(version!==sessionVersion)return;applyProfile(profile);document.dispatchEvent(new Event('profileContactSaved'));hideModal('profileModal');showToast('Profile saved.');if(isAdmin()&&!$('permissionsPage').classList.contains('hidden'))await loadUsers();}catch(e){showToast(e.message);}finally{busy=false;}}
+function openPasswordDialog(){$('passwordForm').reset();showModal('passwordModal');}
+async function changePassword(e){e.preventDefault();if(busy)return;busy=true;try{const {currentPassword,newPassword,confirmPassword}=Object.fromEntries(new FormData(e.target));if(newPassword!==confirmPassword){showToast('New passwords do not match.');return;}await getCsrf();await api('/api/auth/password',{method:'POST',body:{currentPassword,newPassword}});clearSession();loginError('Password changed. Sign in with your new password.');}catch(err){showToast(err.message);}finally{e.target.reset();busy=false;}}
+function setBinStatusFilter(value){$('binStatusFilter').value=value;renderBinsPage();}
+function updateStatusFilter(status,checked){mapFilterState[status]=checked;refreshMapData();}
+function toggleFilterMenu(){$('filterMenu').classList.toggle('collapsed');}
+function startEditZone(id){beginZoneEditing(zones.find(z=>z.id===id));}
+function finishZoneSelection(){if(!zoneDraft)return;const z=zones.find(z=>z.id===zoneDraft.id);$('zoneNameTitle').textContent='Confirm zone assignments';$('zoneNameInput').value=z.name;$('zoneMoveWarning').classList.remove('hidden');$('zoneMoveWarning').textContent=`Save ${zoneDraft.selected.size} selected bins to ${z.name}. Removed members become unassigned; selected bins in the other zone move here.`;showModal('zoneNameModal');}
+function closeZoneNameModal(){hideModal('zoneNameModal');}
+function closeZoneNameModalFromBackdrop(e){if(e.target.id==='zoneNameModal')closeZoneNameModal();}
+async function applyZoneChanges(zone,selected){const changes=bins.filter(b=>selected.has(b.bin)?b.zone!==zone.name:b.zone===zone.name);let done=0;try{await getCsrf();for(const b of changes){await api(`/api/bins/dashboard/${b.uuid}/zone`,{method:'PATCH',body:{zone:selected.has(b.bin)?zone.name:'unmanaged'}});done++;}showToast(`${done} zone assignments saved.`);}catch(e){showToast(`${done} of ${changes.length} changes saved. ${e.message}`);}finally{closeZoneNameModal();cancelZoneEditing();await refreshData();}}
+async function saveZone(e){e.preventDefault();if(!isAdmin()||!zoneDraft||busy)return;busy=true;try{await applyZoneChanges(zones.find(z=>z.id===zoneDraft.id),new Set(zoneDraft.selected));}finally{busy=false;}}
+async function deleteZone(id){if(!isAdmin()||busy)return;const z=zones.find(z=>z.id===id);if(!z||!confirm(`Unassign all bins from ${z.name}? The zone itself stays available.`))return;busy=true;try{await applyZoneChanges(z,new Set());}finally{busy=false;}}
+function createPopup(b){return `<div class="bin-popup"><div class="popup-title">${escapeHtml(b.name)}</div><div class="popup-location">${escapeHtml(b.description)}</div>${b.active?"":'<div class="last-reading">Inactive bin</div>'}<div class="last-reading">Zone: ${escapeHtml(formatBinZone(b))}</div><div class="last-reading">Last reading: ${escapeHtml(formatReading(b))}</div>${[['Landfill',b.fillLeft,'🗑️'],['Recycling',b.fillRight,'♻️'],['Compost',b.fillCenter,'🌱'],['Battery',b.battery,'🔋']].map(([label,n,icon])=>`<div class="waste-row"><div class="waste-icon ${label==='Battery'?'status-blue':getStatusClass(n)}">${icon}</div><div>${label}</div><strong>${pct(n)}</strong></div>`).join('')}<div class="waste-row"><div>⏱</div><div>Predicted full</div><strong>${predictionText(b)}</strong></div>${canAction('collect')&&b.active?`<button class="update-button" onclick="collectBin(${b.bin})">Simulate Collection</button>${canPage("tasksPage")?`<button class="secondary-button" onclick="toggleTask('${b.uuid}')">${taskSelected.has(b.uuid)?"Remove from checklist selection":"Select for group collection"}</button>`:""}`:''}</div>`;}
+async function mutate(path,method,body,message,onSuccess){if(busy)return false;busy=true;try{await getCsrf();const response=await api(path,{method,body});if(onSuccess)onSuccess(response);showToast(message);await refreshData();if(path.endsWith('/collect')||path.endsWith('/battery/reset')){if($('routeList')?.textContent.trim())$('routeList').replaceChildren();if(!$('analyticsPage').classList.contains('hidden'))await loadHistory();}return true;}catch(e){showToast(e.message);return false;}finally{busy=false;}}
+async function collectBin(id){const b=bins.find(x=>x.bin===id);if(!canAction('collect')||!canSeeBin(b)||!b.active||!confirm(`Simulate collection for ${b.name}? All three compartments will reset to 0%.`))return;const wasOpen=!!activePopup;if(await mutate(`/api/bins/dashboard/${b.uuid}/collect`,'POST',undefined,'Collection recorded. All compartments reset to 0%.',c=>{taskCompleted.set(b.uuid,{name:b.name,at:c?.collectedAt||new Date().toISOString()});taskSelected.delete(b.uuid);routeIds=routeIds.filter(id=>id!==b.uuid);})){const updated=bins.find(x=>x.uuid===b.uuid);if(wasOpen&&updated&&map&&document.body.classList.contains('map-mode')){if(activePopup)activePopup.remove();activePopup=new maplibregl.Popup({offset:12,maxWidth:'330px'}).setLngLat([updated.lon,updated.lat]).setHTML(createPopup(updated)).addTo(map);}}}
+function updateBinZoneSelect(b){const select=$('binAssignZone');select.innerHTML=(isAdmin()?'<option value="">Unassigned</option>':'')+allowedZones().map(z=>`<option value="${z.id}">${escapeHtml(z.name)}</option>`).join('');select.value=b?getBinZone(b.bin)?.id||'':isAdmin()?'':allowedZones()[0]?.id||'';select.disabled=binFormAction==='relocate'||(binFormAction==='edit'&&!isAdmin());}
+function openAddBin(){if(!canAction('add'))return;if(!isAdmin()&&!allowedZones().length){showToast('No zones assigned.');return;}binFormAction='add';$('binForm').reset();$('editingBinOriginal').value='';$('binModalTitle').textContent='Add Bin';$('binNumberInput').disabled=false;$('binLatInput').disabled=false;$('binLonInput').disabled=false;$('sensorIdField').classList.remove('hidden');$('binSensorInput').disabled=false;updateBinZoneSelect(null);hideModal('sensorMaintenanceSection');hideModal('binAuditMeta');showModal('binModal');}
+function openEditBin(id,relocateOnly=false){const b=bins.find(x=>x.bin===id);binFormAction=relocateOnly?'relocate':'edit';if(!canAction(binFormAction)||!canSeeBin(b))return;$('binForm').reset();$('editingBinOriginal').value=id;$('binModalTitle').textContent=(relocateOnly?'Relocate ':'Edit ')+b.name;$('binNumberInput').value=b.name;$('binNumberInput').disabled=relocateOnly;$('binLocationInput').value=b.description;$('binLatInput').value=b.lat;$('binLonInput').value=b.lon;$('binLatInput').disabled=!relocateOnly;$('binLonInput').disabled=!relocateOnly;$('binSensorInput').value=b.sensorUuid||'';$('binSensorInput').disabled=relocateOnly;$('sensorIdField').classList.toggle('hidden',relocateOnly);updateBinZoneSelect(b);$('editBatteryLevel').textContent=pct(b.battery);$('editLastReading').textContent=formatReading(b);$('editSensorHealth').textContent=sensorLabel(b);$('binAuditMeta').textContent='Last update: '+formatAuditTime(b);showModal('binAuditMeta');$('sensorMaintenanceSection').classList.toggle('hidden',relocateOnly);showModal('binModal');}
+async function replaceEditingBinBattery(){const b=bins.find(x=>x.bin===Number($('editingBinOriginal').value));if(!canAction('edit')||!canSeeBin(b)||!b.active||!confirm(`Reset the battery for ${b.name} to 100%?`))return;if(await mutate(`/api/bins/dashboard/${b.uuid}/battery/reset`,'POST',undefined,'Battery reset to 100%.')){$('editBatteryLevel').textContent=pct(bins.find(x=>x.uuid===b.uuid)?.battery);$('editLastReading').textContent=formatReading(bins.find(x=>x.uuid===b.uuid)||b);}}
+function closeBinModal(){hideModal('binModal');}
+function closeModalFromBackdrop(e){if(e.target.id==='binModal')closeBinModal();}
+async function saveBinForm(e){e.preventDefault();if(busy||!canAction(binFormAction))return;const b=bins.find(x=>x.bin===Number($('editingBinOriginal').value)), name=$('binNumberInput').value.trim(),description=$('binLocationInput').value.trim(),lat=Number($('binLatInput').value),lon=Number($('binLonInput').value),sensorUuid=$('binSensorInput').value.trim()||null,zone=zones.find(z=>z.id===$('binAssignZone').value)?.name||'unmanaged';if(binFormAction!=='add'&&!canSeeBin(b))return;if(binFormAction==='add'){if(await mutate('/api/bins/dashboard','POST',{name,description,lat,lon,sensorUuid,zone},'Bin added.'))closeBinModal();return;}if(binFormAction==='relocate'){if(await mutate(`/api/bins/dashboard/${b.uuid}/location`,'PATCH',{description,lat,lon},'Bin relocated.'))closeBinModal();return;}
+ busy=true;let metadataSaved=false;try{await getCsrf();await api(`/api/bins/dashboard/${b.uuid}`,{method:'PUT',body:{name,description,sensorUuid}});metadataSaved=true;if(isAdmin()&&zone!==b.zone)await api(`/api/bins/dashboard/${b.uuid}/zone`,{method:'PATCH',body:{zone}});showToast('Bin updated.');closeBinModal();}catch(err){showToast((metadataSaved?'Metadata saved; zone update failed: ':'')+err.message);}finally{await refreshData();busy=false;}}
+async function toggleBinActive(id){const b=bins.find(x=>x.bin===id);if(canSeeBin(b)&&canAction('deactivate'))await mutate(`/api/bins/dashboard/${b.uuid}/active`,'PATCH',{active:!b.active},b.active?'Bin deactivated.':'Bin activated.');}
+async function deleteBin(id){const b=bins.find(x=>x.bin===id);if(canSeeBin(b)&&canAction('delete')&&confirm(`Delete ${b.name}? Historical records will be retained.`))await mutate(`/api/bins/dashboard/${b.uuid}`,'DELETE',undefined,'Bin deleted.');}
+function renderAnalytics(){const active=activeBins();$('collectionFrequency').textContent=dailyCollections===null?'—':dailyCollections.reduce((n,r)=>n+r.collections,0);$('collectionDaily').innerHTML=dailyCollections===null?'<p class="settings-note">Collection totals unavailable.</p>':dailyCollections.length?dailyCollections.map(r=>`<div class="compact-item"><span>${escapeHtml(r.day)}</span><strong>${r.collections}</strong></div>`).join(''):'<p class="settings-note">No collections in this period.</p>';const total=active.length; $('distributionBars').innerHTML=['empty','partial','nearly','overflow','unknown'].map(s=>{const n=active.filter(b=>getWasteStatus(b)===s).length,per=total?Math.round(n/total*100):0;return `<div class="distribution-row"><span>${statusLabel(s)}</span><div class="distribution-track"><i style="width:${per}%;background:${statusColor(s)}"></i></div><strong>${per}% (${n})</strong></div>`;}).join('');const select=$('historyMonthSelect'),previous=select.value;select.replaceChildren(...visibleBins().map(b=>new Option(b.name+' · '+formatBinZone(b),b.uuid)));if([...select.options].some(o=>o.value===previous))select.value=previous;else{historyRows=null;historyVersion++;drawHistory();if(previous&&select.value&&!$('analyticsPage').classList.contains('hidden'))loadHistory();}if(!select.options.length)drawHistory();}
+function setAnalyticsRange(range){analyticsRange=range==='year'?'year':'month';$('monthRangeButton').classList.toggle('active',analyticsRange==='month');$('yearRangeButton').classList.toggle('active',analyticsRange==='year');loadHistory();}
+async function loadHistory(){const uuid=$('historyMonthSelect').value,days=analyticsRange==='year'?365:30,version=++historyVersion;historyRows=null;drawHistory();if(!uuid||!currentUser)return;try{const rows=await api(`/api/bins/dashboard/${uuid}/history?days=${days}`);if(version!==historyVersion)return;historyRows=rows;drawHistory();}catch(e){if(version===historyVersion&&currentUser)$('historyAvailabilityNote').textContent='History unavailable: '+e.message;}}
+function drawHistory(){const days=analyticsRange==='year'?365:30; $('historyRangeLabel').textContent=`Last ${days} days`;$('historyDaysCount').textContent=historyRows===null?'—':historyRows.length;const chart=$('fillHistoryChart');if(!historyRows?.length){chart.innerHTML='';$('historyAvailabilityNote').textContent=historyRows===null?'Select a bin to load stored sensor history.':'No readings in this period.';return;}
+ const rows=[...historyRows].sort((a,b)=>a.day.localeCompare(b.day));const first=Date.parse(rows[0].day+'T00:00:00Z'),last=Date.parse(rows.at(-1).day+'T00:00:00Z'),span=Math.max(86400000,last-first);const x=r=>60+(Date.parse(r.day+'T00:00:00Z')-first)/span*900,y=n=>25+(100-Math.max(0,Math.min(100,n)))*2.6;const grids=[0,25,50,75,100].map(n=>`<line class="chart-grid-line" x1="60" y1="${y(n)}" x2="960" y2="${y(n)}"/><text class="chart-y-label" x="48" y="${y(n)+4}" text-anchor="end">${n}%</text>`).join('');const series=[['fillLeft','line-landfill','Landfill'],['fillRight','line-recycling','Recycling'],['fillCenter','line-compost','Compost']].map(([key,cls,label])=>{let paths=[],run=[];for(const r of rows){if(!Number.isFinite(r[key])){if(run.length)paths.push(run);run=[];continue;}if(run.length&&Date.parse(r.day)-Date.parse(run.at(-1).day)>86400000){paths.push(run);run=[];}run.push(r);}if(run.length)paths.push(run);return paths.map(points=>`<polyline class="chart-series ${cls}" points="${points.map(r=>`${x(r)},${y(r[key])}`).join(' ')}"/>${points.map(r=>`<circle class="chart-point ${cls}" cx="${x(r)}" cy="${y(r[key])}" r="${days>30?2:4}"><title>${escapeHtml(r.day)} · ${label}: ${pct(r[key])}</title></circle>`).join('')}`).join('');}).join('');const labels=rows.filter((_,i)=>i===0||i===rows.length-1||i%Math.max(1,Math.ceil(rows.length/6))===0).map(r=>`<text class="chart-x-label" x="${x(r)}" y="315" text-anchor="middle">${escapeHtml(r.day.slice(5))}</text>`).join('');chart.innerHTML=`<svg viewBox="0 0 1000 340" class="history-svg" aria-hidden="true">${grids}${series}${labels}</svg>`;$('historyAvailabilityNote').textContent=`${rows.length} days with readings, ${rows.reduce((n,r)=>n+r.samples,0)} samples. Gaps indicate no recorded data. Dates use Pacific time.`;}
+async function loadRoute(){if(!canPage('analyticsPage'))return;const version=sessionVersion,stops=orderedTasks(activeBins().filter(b=>needsCollection(b)||b.priority?.canRecommendCollection),'priority').slice(0,20);if(!stops.length){$('routeList').innerHTML='<p class="settings-note">No recommended collection stops.</p>';return;}const target=$('routeList');target.textContent='Loading campus paths…';try{const data=await CampusRouting.load();if(version!==sessionVersion||!canPage('analyticsPage'))return;const stillAllowed=new Map(activeBins().map(b=>[b.uuid,b]));const available=stops.map(b=>stillAllowed.get(b.uuid)).filter(Boolean);const plan=CampusRouting.plan(data,fieldLocation,available.map(b=>({...b,rank:collectionRank(b)})),'priority');target.innerHTML=`<p class="settings-note">${plan.connected} connected stops · ${(plan.total/1000).toFixed(2)} km walking-path estimate</p>`+plan.ids.map((id,i)=>{const b=stillAllowed.get(id);return `<div class="compact-item"><div><strong>${i+1}. ${escapeHtml(b.name)}</strong><small>${escapeHtml(b.zone)} · ${pct(b.highestFill)} full</small></div><span>${plan.unreachable.includes(id)?'Not connected':'Mapped path'}</span></div>`;}).join('');}catch(e){if(version===sessionVersion&&canPage('analyticsPage'))target.textContent='Campus path data unavailable. Retry in 30 seconds.';}}
+
+async function exportData(kind='bins'){if(!currentUser)return;const uuid=$('historyMonthSelect').value,days=analyticsRange==='year'?365:30;if(kind==='readings'&&!uuid){showToast('Select a bin first.');return;}try{const path=kind==='readings'?`readings/${uuid}?days=${days}`:kind==='collections'?'collections?days=30':kind;const data=await api('/api/analytics/export/'+path,{blob:true});const url=URL.createObjectURL(data),a=document.createElement('a');a.href=url;a.download=`csus-${kind}-${new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}.csv`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){showToast(e.message);}}
+function renderAlerts(){const list=alerts||[],collection=list.filter(a=>['nearly_full','overflowing'].includes(a.alertType)),battery=list.filter(a=>a.alertType==='low_battery'),offline=list.filter(a=>a.alertType==='missed_reading');$('alertOverflowCount').textContent=alerts===null?'—':collection.length;$('alertBatteryCount').textContent=alerts===null?'—':battery.length;$('alertOfflineCount').textContent=alerts===null?'—':offline.length;$('activeAlertsList').innerHTML=alerts===null?'<p class="settings-note">Alerts unavailable.</p>':list.length?list.map(a=>`<div class="alert-item"><i style="background:${a.alertType==='low_battery'?'#fbbf24':'#fb7185'}"></i><div><strong>${escapeHtml(a.binName)} · ${escapeHtml(a.alertType.replaceAll('_',' '))}</strong><small>${escapeHtml(a.message)} · ${escapeHtml(a.zone)}</small><small>${escapeHtml(formatPacific(a.createdAt))}${a.acknowledgedAt?' · Acknowledged':''}</small>${isAdmin()?`<div class="live-actions">${a.acknowledgedAt?'':`<button class="action-button" onclick="alertAction(${a.alertId},'acknowledge')">Acknowledge</button>`}<button class="action-button" onclick="alertAction(${a.alertId},'resolve')">Resolve</button></div>`:''}</div></div>`).join(''):'<p class="settings-note">No active alerts.</p>';}
+async function alertAction(id,action){if(isAdmin()&&['acknowledge','resolve'].includes(action))await mutate(`/api/alerts/${id}/${action}`,'PATCH',undefined,`Alert ${action==='resolve'?'resolved':'acknowledged'}.`);}
+async function loadUsers(){if(!isAdmin())return;const v=sessionVersion;try{const result=await api('/api/users');if(v!==sessionVersion)return;users=result;const table=$('usersTable');table.replaceChildren(...users.map((u,i)=>{const tr=document.createElement('tr');for(const val of [u.email,[u.firstName,u.lastName].filter(Boolean).join(' '),u.userType,u.phone||'—',u.phone2||'—']){const td=document.createElement('td');td.textContent=val;tr.append(td);}const td=document.createElement('td');if(u.email!==currentUser.email){const b=document.createElement('button');b.className='action-button danger';b.textContent='Delete';b.onclick=()=>removeUser(u.email);td.append(b);}else td.textContent='Current account';tr.append(td);return tr;}));const select=$('employeePicker'),prev=select.value;select.replaceChildren(new Option('Select an employee',''),...users.filter(u=>u.userType==='employee').map(u=>new Option(u.email,u.email)));if([...select.options].some(o=>o.value===prev))select.value=prev;await loadSelectedAccess();}catch(e){showToast(e.message);}}
+async function loadSelectedAccess(){const email=$('employeePicker').value,v=++accessVersion;accessDraft=null;accessEmail=null;renderPermissionsPage();if(!email||!isAdmin())return;try{const a=await api(`/api/users/${encodeURIComponent(email)}/access`);if(v!==accessVersion)return;accessDraft=a;accessEmail=email;renderPermissionsPage();}catch(e){showToast(e.message);}}
+function renderPermissionsPage(){if(!isAdmin())return;const list=$('permissionsList'),zoneList=$('employeeZonePermissions'),pageList=$('pagePermissionsList');list.replaceChildren();zoneList.replaceChildren();pageList.replaceChildren();$('saveAccessButton').disabled=!accessDraft;if(!accessDraft){list.textContent='Select an employee to manage access.';return;}for(const [key,title] of Object.entries(pageLabels)){const label=document.createElement('label');label.className='permission-row';const span=document.createElement('span');span.textContent=title;const input=document.createElement('input');input.type='checkbox';input.checked=(accessDraft.pages||[]).includes(key);input.onchange=()=>{if(!accessDraft)return;const set=new Set(accessDraft.pages||[]);input.checked?set.add(key):set.delete(key);accessDraft.pages=[...set];};label.append(span,input);pageList.append(label);}const labels={collect:'Allow collection',add:'Add bin',edit:'Edit bin',relocate:'Relocate bin',deactivate:'Deactivate / activate bin',delete:'Delete bin'};for(const [action,field] of Object.entries(actionFields)){const label=document.createElement('label');label.className='permission-row';const span=document.createElement('span');span.textContent=labels[action];const input=document.createElement('input');input.type='checkbox';input.checked=!!accessDraft[field];input.onchange=()=>{if(accessDraft)accessDraft[field]=input.checked;};label.append(span,input);list.append(label);}for(const z of zoneDefinitions){const label=document.createElement('label');label.className='permission-zone-option';const span=document.createElement('span');span.textContent=z.name;const input=document.createElement('input');input.type='checkbox';input.checked=accessDraft.zones.includes(z.name);input.onchange=()=>{if(!accessDraft)return;const set=new Set(accessDraft.zones);input.checked?set.add(z.name):set.delete(z.name);accessDraft.zones=[...set];};label.append(span,input);zoneList.append(label);}}
+async function saveAccess(){if(!isAdmin()||!accessDraft||!accessEmail||busy)return;const email=accessEmail;const data=Object.fromEntries(Object.values(actionFields).map(f=>[f,!!accessDraft[f]]));data.zones=[...accessDraft.zones];data.pages=[...(accessDraft.pages||[])];if(await mutate(`/api/users/${encodeURIComponent(email)}/access`,'PUT',data,'Employee access saved.'))await loadSelectedAccess();}
+function openUserDialog(){if(!isAdmin())return;$('userForm').reset();showModal('userModal');}
+async function createUser(e){e.preventDefault();if(!isAdmin()||busy)return;const body=Object.fromEntries(new FormData(e.target));body.email=body.email.trim().toLowerCase();body.nickname=body.nickname.trim()||null;body.phone2=null;if(await mutate('/api/users','POST',body,'Account created.')){e.target.reset();hideModal('userModal');await loadUsers();}}
+async function removeUser(email){if(!isAdmin()||email===currentUser.email||!confirm(`Delete ${email}? This revokes account access and preserves historical records.`))return;if(await mutate(`/api/users/${encodeURIComponent(email)}`,'DELETE',undefined,'Account deleted.'))await loadUsers();}
+document.addEventListener('DOMContentLoaded',async()=>{clearSession();try{await loadSession();}catch(e){clearSession();if(e.status!==401)loginError('Unable to connect to backend: '+e.message);}setInterval(()=>{if(currentUser&&!busy&&!zoneDraft&&document.visibilityState==='visible')refreshData();},60000);});
+
+
+// Field workflow: local-only position and checklist; only confirmed collections are persisted.
+const DEMO_LOCATION={lat:38.55305700158236,lon:-121.41942400693388};
+let fieldLocation={...DEMO_LOCATION},gpsWatch=null,gpsGeneration=0,locationMode='demo',locationMarker=null,mapSelectMode=false;
+const taskSelected=new Set(),taskCompleted=new Map();
+let routeIds=[],taskCollectPending=false;
+let pathPlan=null,routeGeneration=0,routeTimer=null,routePlanning=false,routeOrigin=null,routeSignature="",routeAttempt="",routeStatus="",routeMode="priority",routePathsEnabled=false;
+function resetFieldWorkflow(){clearTaskRoute(false);stopGPS(false);locationMarker?.remove();locationMarker=null;taskSelected.clear();taskCompleted.clear();routeIds=[];mapSelectMode=false;syncMapSelectionInput();taskCollectPending=false;}
+function locationText(){return locationMode==='live'?'Live GPS'+(fieldLocation.accuracy!=null?` · ±${Math.round(fieldLocation.accuracy)} m`:''):locationMode==='pending'?'Waiting for GPS · Modoc Hall':'Demo · Modoc Hall';}
+function updateLocationMarker(){if(!map||!currentUser||!canPage('mapPage'))return;if(!locationMarker){const el=document.createElement('div');el.className='field-location-marker';el.setAttribute('aria-label','Your location');el.innerHTML='<span class="location-pulse"></span><span class="location-dot"></span><span class="location-you">You</span>';locationMarker=new maplibregl.Marker({element:el,anchor:'center'}).setLngLat([fieldLocation.lon,fieldLocation.lat]).addTo(map);}else locationMarker.setLngLat([fieldLocation.lon,fieldLocation.lat]);locationMarker.getElement().title=locationText();}
+function updateLocationUI(){for(const id of ['mapLocationStatus','taskLocationStatus'])if($(id))$(id).textContent=locationText();for(const id of ['gpsToggle','taskGpsToggle'])if($(id))$(id).textContent=gpsWatch!==null?'Use demo location':'Use live GPS';updateLocationMarker();}
+function stopGPS(update=true){gpsGeneration++;if(gpsWatch!==null&&navigator.geolocation)navigator.geolocation.clearWatch(gpsWatch);gpsWatch=null;fieldLocation={...DEMO_LOCATION};locationMode='demo';if(update){updateLocationUI();renderTasks();refreshMapData();}}
+function toggleGPS(){if(!currentUser)return;if(gpsWatch!==null){stopGPS();return;}if(!window.isSecureContext||!navigator.geolocation){showToast('GPS requires HTTPS or localhost and browser location permission. Using Modoc Hall demo location.');return;}locationMode='pending';const generation=++gpsGeneration;gpsWatch=navigator.geolocation.watchPosition(p=>{if(!currentUser||generation!==gpsGeneration)return;fieldLocation={lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy};locationMode='live';updateLocationUI();if(!$('tasksPage').classList.contains('hidden'))renderTasks();refreshMapData();},error=>{if(generation!==gpsGeneration)return;stopGPS();showToast('GPS unavailable. Using Modoc Hall demo location.');},{enableHighAccuracy:true,maximumAge:10000,timeout:20000});updateLocationUI();}
+function centerOnMe(){clearMapBinFocus();if(map){updateLocationMarker();map.easeTo({center:[fieldLocation.lon,fieldLocation.lat],zoom:Math.max(map.getZoom(),17),duration:350});}}
+function distanceTo(a,b){const rad=Math.PI/180,dlat=(b.lat-a.lat)*rad,dlon=(b.lon-a.lon)*rad;const x=Math.sin(dlat/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin(dlon/2)**2;return 6371000*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,x))));}
+function eligibleTasks(){return activeBins().filter(b=>!taskCompleted.has(b.uuid));}
+function orderedTasks(list,mode='priority'){const pending=[...list],result=[];let from=fieldLocation;if(mode==='name')return pending.sort((a,b)=>a.name.localeCompare(b.name,'en',{numeric:true}));while(pending.length){pending.sort((a,b)=>(mode==='priority'?collectionRank(a)-collectionRank(b):0)||distanceTo(from,a)-distanceTo(from,b)||a.name.localeCompare(b.name,'en',{numeric:true}));const next=pending.shift();result.push(next);from=next;}return result;}
+function visibleTasks(){const filter=$('taskFilter')?.value||'all',search=($('taskSearch')?.value||'').trim().toLowerCase();const list=eligibleTasks().filter(b=>(filter==='all'||filter==='attention'&&needsCollection(b)||filter==='urgent'&&b.highestFill>=95||filter==='selected'&&taskSelected.has(b.uuid))&&(!search||`${b.name} ${b.description} ${b.zone}`.toLowerCase().includes(search)));const order=orderedTasks(list,$('taskSort')?.value||'priority');if(routeIds.length){const rank=new Map(routeIds.map((id,i)=>[id,i]));order.sort((a,b)=>(rank.get(a.uuid)??Infinity)-(rank.get(b.uuid)??Infinity));}return order;}
+function pruneTasks(){if(mapSelectMode&&!canAction('collect'))endMapSelect();if(!canPage('analyticsPage')){historyRows=null;historyVersion++;$('routeList').replaceChildren();drawHistory();}const available=new Set(activeBins().map(b=>b.uuid));for(const id of taskSelected)if(!available.has(id)||taskCompleted.has(id)||!canAction('collect'))taskSelected.delete(id);for(const id of taskCompleted.keys())if(!available.has(id))taskCompleted.delete(id);routeIds=routeIds.filter(id=>available.has(id)&&!taskCompleted.has(id));if(!canPage('mapPage')){if(mapSelectMode)endMapSelect();clearTaskRoute(false);}else if(routeIds.length===0&&routeStatus)clearTaskRoute(false);else if(routeIds.length&&!routePathsEnabled)routeMessage(`${routeIds.length} numbered stops · Suggested collection order`);else if(pathPlan&&routeSignature!==routeKey())scheduleRouteRefresh();}
+function toggleTask(uuid){if(!canAction('collect')||busy||taskCollectPending||!eligibleTasks().some(b=>b.uuid===uuid))return;taskSelected.has(uuid)?taskSelected.delete(uuid):taskSelected.add(uuid);renderTasks();refreshMapData();if(activePopup){activePopup.remove();activePopup=null;}}
+function selectAllTasks(){if(!canAction('collect')||busy||taskCollectPending)return;for(const b of visibleTasks())taskSelected.add(b.uuid);renderTasks();refreshMapData();}
+function clearTaskSelection(){if(taskCollectPending||busy||!canAction('collect'))return;taskSelected.clear();if(activePopup){activePopup.remove();activePopup=null;}renderTasks();refreshMapData();}
+function updateTaskControls(){if(!$('taskCollectButton'))return;const allowed=canAction('collect'),count=taskSelected.size,disabled=!allowed||taskCollectPending;$('taskCollectButton').disabled=disabled||!count;$('taskCollectButton').textContent=taskCollectPending?'Collecting…':`Group collect${count?` (${count})`:''}`;$('taskSelectAll').disabled=disabled;$('taskSelectedCount').textContent=`${count} selected`;$('taskMapButton').classList.toggle('hidden',!canPage('mapPage'));$('taskRouteButton').classList.toggle('hidden',!canPage('mapPage'));$('mapChecklistButton').classList.toggle('hidden',!canPage('tasksPage'));$('mapSelectButton').classList.toggle('hidden',!allowed);$('mapSelectButton').textContent=mapSelectMode?'Done selecting':'Select bins on map';$('mapGroupButton').classList.toggle('hidden',!allowed||!count);$('mapGroupButton').disabled=disabled||!count;$('mapGroupButton').textContent=`Group collect (${count})`;$('mapClearSelection').classList.toggle('hidden',!allowed||(!mapSelectMode&&!count));$('mapClearSelection').disabled=disabled||!count;updateLocationUI();}
+function renderTasks(){if(!$('taskList'))return;const list=canPage('tasksPage')?visibleTasks():[];const allow=canAction('collect');$('taskList').innerHTML=list.length?list.map((b,i)=>`<label class="task-row ${taskSelected.has(b.uuid)?'task-row-selected':''}"><span class="task-order">${i+1}</span><span class="task-bin"><strong>${escapeHtml(b.name)}</strong><small>${escapeHtml(b.description||formatBinZone(b))} · ${escapeHtml(formatBinZone(b))}</small></span><span class="task-fill"><span class="status-pill ${getWasteStatus(b)}">${statusLabel(getWasteStatus(b))}</span><strong>${pct(b.highestFill)}</strong></span><input type="checkbox" aria-label="Select ${escapeHtml(b.name)}" ${taskSelected.has(b.uuid)?'checked':''} ${!allow||taskCollectPending?'disabled':''} onchange="toggleTask('${b.uuid}')"></label>`).join(''):'<p class="settings-note">No bins match. Check assigned zones or change the filter.</p>';$('taskCompletedCount').textContent=taskCompleted.size;$('taskProgress').textContent=`${taskCompleted.size} collected this session`;$('taskCompletedList').innerHTML=[...taskCompleted.values()].map(b=>`<div class="task-done">✓ <strong>${escapeHtml(b.name)}</strong><span>Collected · ${escapeHtml(formatPacific(b.at))}</span></div>`).join('')||'<p class="settings-note">No collections recorded in this session.</p>';updateTaskControls();}
+// A selection gesture owns the pointer only in explicit selection mode.
+// Coordinates are CSS pixels, matching MapLibre project/queryRenderedFeatures.
+let selectionInput = null;
+function syncMapSelectionInput() {
+    if (selectionInput) selectionInput.sync();
+}
+function installMapSelectionInput(target) {
+    const container = target.getCanvasContainer();
+    const canvas = target.getCanvas();
+    const rectangle = $('zoneSelectionRectangle');
+    const handlers = ['dragPan','boxZoom','dragRotate','touchZoomRotate','touchPitch','doubleClickZoom','scrollZoom'];
+    let active = false, gesture = null, saved = null;
+    const mode = () => !!zoneDraft || (mapSelectMode && canAction('collect'));
+    const point = e => {
+        const r = canvas.getBoundingClientRect();
+        return {x:Math.max(0,Math.min(canvas.clientWidth,(e.clientX-r.left)*canvas.clientWidth/(r.width||1))),
+                y:Math.max(0,Math.min(canvas.clientHeight,(e.clientY-r.top)*canvas.clientHeight/(r.height||1)))};
+    };
+    function cancel() {
+        const previous = gesture;
+        gesture = null;
+        rectangle.classList.add('hidden');
+        if (previous && container.hasPointerCapture(previous.id)) {
+            try { container.releasePointerCapture(previous.id); } catch (_) {}
+        }
+    }
+    function sync() {
+        const wanted = mode();
+        if (wanted === active) return;
+        active = wanted;
+        if (active) {
+            target.stop?.();
+            saved = {containerTouch:container.style.touchAction,canvasTouch:canvas.style.touchAction,
+                cursor:canvas.style.cursor,handlers:handlers.map(name=>[name,target[name]?.isEnabled?.()])};
+            for (const [name,enabled] of saved.handlers) if(enabled) target[name].disable();
+            container.style.touchAction = 'none';
+            canvas.style.touchAction = 'none';
+            canvas.style.cursor = 'crosshair';
+        } else {
+            cancel();
+            if (saved) {
+                for (const [name,enabled] of saved.handlers) if(enabled) target[name].enable();
+                container.style.touchAction = saved.containerTouch;
+                canvas.style.touchAction = saved.canvasTouch;
+                canvas.style.cursor = '';
+                saved = null;
+            }
+        }
+    }
+    function consume(e) { if(e.cancelable)e.preventDefault(); e.stopImmediatePropagation(); }
+    function down(e) {
+        if (!active || !mode() || e.target !== canvas) return;
+        consume(e);
+        if (gesture || !e.isPrimary || e.button !== 0 || busy || taskCollectPending) return;
+        gesture = {id:e.pointerId,start:point(e),dragged:false};
+        try { container.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+    function move(e) {
+        if (!gesture || gesture.id !== e.pointerId) return;
+        consume(e);
+        const start = gesture.start, end = point(e);
+        if (Math.hypot(end.x-start.x,end.y-start.y)>=5) gesture.dragged=true;
+        if (!gesture.dragged) return;
+        const c = canvas.getBoundingClientRect(), parent = rectangle.offsetParent || rectangle.parentElement;
+        const p = parent.getBoundingClientRect();
+        const sx = c.width/(canvas.clientWidth||1), sy = c.height/(canvas.clientHeight||1);
+        Object.assign(rectangle.style,{left:`${c.left-p.left+Math.min(start.x,end.x)*sx}px`,top:`${c.top-p.top+Math.min(start.y,end.y)*sy}px`,width:`${Math.abs(end.x-start.x)*sx}px`,height:`${Math.abs(end.y-start.y)*sy}px`});
+        rectangle.classList.remove('hidden');
+    }
+    function up(e) {
+        if (!gesture || gesture.id !== e.pointerId) return;
+        consume(e);
+        const {start,dragged} = gesture, end = point(e);
+        cancel();
+        suppressMapClickUntil = Date.now()+450;
+        if (!active || !mode() || busy || taskCollectPending) return;
+        if (dragged || Math.hypot(end.x-start.x,end.y-start.y)>=5) {
+            if (zoneDraft) { addDraftBinsFromRectangle(start,end); return; }
+            const a=[Math.min(start.x,end.x),Math.min(start.y,end.y)],b=[Math.max(start.x,end.x),Math.max(start.y,end.y)];
+            const eligible=eligibleTasks(), byNumber=new Map(eligible.map(bin=>[bin.bin,bin])), byUuid=new Map(eligible.map(bin=>[bin.uuid,bin]));
+            for (const feature of target.queryRenderedFeatures([a,b],{layers:['bin-points','task-route-stop']})) {
+                const bin=feature.properties.uuid?byUuid.get(feature.properties.uuid):byNumber.get(Number(feature.properties.bin));
+                if(bin)taskSelected.add(bin.uuid);
+            }
+            renderTasks();refreshMapData();
+        } else {
+            // Handle taps ourselves to avoid synthetic touch/mouse clicks toggling twice.
+            const xy=[end.x,end.y];
+            const layers=zoneDraft?['bin-points']:['task-route-stop','bin-points'];
+            const hits=target.queryRenderedFeatures(xy,{layers});
+            const feature=hits.find(f=>!zoneDraft&&f.properties.uuid)||hits[0];
+            if(!feature)return;
+            const bin=bins.find(b=>feature.properties.uuid?b.uuid===feature.properties.uuid:b.bin===Number(feature.properties.bin));
+            if(!canSeeBin(bin))return;
+            if(zoneDraft)toggleDraftBin(bin.bin);else toggleTask(bin.uuid);
+        }
+    }
+    function cancelled(e) {
+        if(gesture?.id===e.pointerId){consume(e);cancel();suppressMapClickUntil=Date.now()+450;}
+    }
+    function blockMapClick(e) { if(active && e.target===canvas)consume(e); }
+    const events=[['pointerdown',down],['pointermove',move],['pointerup',up],['pointercancel',cancelled],['lostpointercapture',cancelled],['click',blockMapClick],['dblclick',blockMapClick],['contextmenu',blockMapClick]];
+    for(const [name,fn] of events)container.addEventListener(name,fn,{capture:true,passive:false});
+    window.addEventListener('blur',cancel);
+    selectionInput={sync};
+    target.on('remove',()=>{
+        cancel();window.removeEventListener('blur',cancel);
+        for(const [name,fn] of events)container.removeEventListener(name,fn,true);
+        selectionInput=null;
+    });
+    sync();
+}
+function endMapSelect(){mapSelectMode=false;syncMapSelectionInput();$('zoneSelectionRectangle')?.classList.add('hidden');}
+function toggleMapSelect(){if(!canPage('mapPage')||!canAction('collect')||zoneDraft||taskCollectPending)return;if(mapSelectMode)endMapSelect();else{clearMapBinFocus();mapSelectMode=true;syncMapSelectionInput();}if(activePopup){activePopup.remove();activePopup=null;}updateTaskControls();if(mapSelectMode)showToast('Tap markers or drag a rectangle with your finger or mouse. Tap Done selecting to move the map.');}
+function routeRows(){const available=new Map(eligibleTasks().map(b=>[b.uuid,b]));return routeIds.map(id=>available.get(id)).filter(b=>b&&Number.isFinite(b.lat)&&Number.isFinite(b.lon));}
+function routeKey(){return routeRows().map(b=>`${b.uuid}:${b.lat}:${b.lon}`).join('|');}
+function routeMessage(message){routeStatus=message;for(const id of ['mapRouteStatus','taskRouteStatus']){const el=$(id);if(el){el.textContent=message;el.classList.toggle('hidden',!message);}}const clear=$('mapClearRoute');if(clear)clear.classList.toggle('hidden',!routeIds.length&&!message);const paths=$('mapPathToggle');if(paths){paths.classList.toggle('hidden',!routeIds.length);paths.textContent=routePathsEnabled?'Hide walking paths':'Show walking paths';paths.setAttribute('aria-pressed',String(routePathsEnabled));}}
+function clearTaskRoute(update=true){routeGeneration++;clearTimeout(routeTimer);routeTimer=null;routePlanning=false;routePathsEnabled=false;routeIds=[];pathPlan=null;routeOrigin=null;routeSignature='';routeAttempt='';routeMessage('');if(update){renderTasks();refreshMapData();}}
+function taskRouteGeoJSON(){if(zoneDraft||!canPage('mapPage'))return {type:'FeatureCollection',features:[]};const rows=routeRows(),valid=routePathsEnabled&&pathPlan&&routeSignature===routeKey(),features=valid?[...pathPlan.features]:[];rows.forEach((b,i)=>features.push({type:'Feature',geometry:{type:'Point',coordinates:[b.lon,b.lat]},properties:{uuid:b.uuid,number:String(i+1),selected:taskSelected.has(b.uuid),unreachable:!!valid&&pathPlan.unreachable.includes(b.uuid)}}));return {type:'FeatureCollection',features};}
+function fitTaskRoute(){if(getFocusedMapBin()||!map||!routeIds.length||!document.body.classList.contains("map-mode"))return;const bounds=new maplibregl.LngLatBounds();bounds.extend([fieldLocation.lon,fieldLocation.lat]);for(const b of routeRows())bounds.extend([b.lon,b.lat]);if(pathPlan&&routeSignature===routeKey())for(const f of pathPlan.features)for(const p of f.geometry.coordinates)bounds.extend(p);if(!bounds.isEmpty()){const w=map.getContainer().clientWidth,h=map.getContainer().clientHeight;map.fitBounds(bounds,{padding:{top:Math.min(75,h*.15),bottom:Math.min(180,h*.3),left:Math.min(w*.23, w>850?100:35),right:Math.min(w*.22,75)},maxZoom:18,duration:400});}}
+function scheduleRouteRefresh(){if(!routePathsEnabled||!currentUser||!canPage('mapPage')||!routeIds.length||routePlanning)return;const key=routeKey(),moved=routeOrigin&&distanceTo(routeOrigin,fieldLocation)>30;if((routeSignature===key&&!moved)||routeAttempt===key&&!moved)return;if(routeTimer!==null)return;routeTimer=setTimeout(()=>{routeTimer=null;if(routePathsEnabled&&routeIds.length&&currentUser&&canPage('mapPage'))calculateTaskRoute(false,false);},250);}
+async function calculateTaskRoute(reorder=false,fit=false){const rows=routeRows();if(!rows.length){clearTaskRoute();return;}const version=++routeGeneration,session=sessionVersion,origin={...fieldLocation},key=routeKey();routePlanning=true;routeAttempt=key;routeOrigin=origin;pathPlan=null;routeSignature='';routeMessage('Loading mapped campus paths…');refreshMapData();try{const data=await CampusRouting.load();if(version!==routeGeneration||session!==sessionVersion||!canPage('mapPage'))return;if(key!==routeKey()){routePlanning=false;routeAttempt='';scheduleRouteRefresh();return;}const result=CampusRouting.plan(data,origin,rows.map(b=>({...b,rank:collectionRank(b)})),reorder?routeMode:'fixed');if(reorder)routeIds=result.ids;pathPlan=result;routeSignature=routeKey();routeAttempt=routeSignature;const count=result.unreachable.length;routeMessage(result.connected?`${result.connected} routed stops · ${(result.total/1000).toFixed(2)} km · ${count?count+' not connected · ':''}Walking-path guide`:'No connected mapped path to these stops. Numbered stops only.');}catch(e){if(version!==routeGeneration||session!==sessionVersion)return;routeMessage('Campus path data unavailable. Numbered stops only. Toggle walking paths to retry.');}finally{if(version===routeGeneration&&session===sessionVersion){routePlanning=false;renderTasks();refreshMapData();if(fit)fitTaskRoute();}}}
+function planTaskRoute(){if(!canPage('mapPage'))return;clearMapBinFocus();const chosen=taskSelected.size?eligibleTasks().filter(b=>taskSelected.has(b.uuid)):canPage('tasksPage')?visibleTasks():eligibleTasks();if(!chosen.length){showToast('No stops to plan. Check your selection or assigned zones.');return;}clearTaskRoute(false);routeMode=$('taskSort')?.value||'priority';routeIds=orderedTasks(chosen,routeMode).map(b=>b.uuid);if(mapSelectMode)endMapSelect();showPage('mapPage');refreshMapData();routeMessage(`${routeIds.length} numbered stops · Suggested collection order`);if(map?.loaded())fitTaskRoute();}
+function toggleRoutePaths(){if(!canPage('mapPage')||!routeIds.length)return;clearMapBinFocus();routePathsEnabled=!routePathsEnabled;if(routePathsEnabled){calculateTaskRoute(false,true);}else{routeGeneration++;clearTimeout(routeTimer);routeTimer=null;routePlanning=false;pathPlan=null;routeOrigin=null;routeSignature='';routeAttempt='';routeMessage(`${routeIds.length} numbered stops · Suggested collection order`);refreshMapData();}}
+async function collectSelected(){if(!canAction('collect')||busy||taskCollectPending||!taskSelected.size)return;const selected=eligibleTasks().filter(b=>taskSelected.has(b.uuid));if(!selected.length)return;if(selected.length>250){showToast('Select at most 250 bins at a time.');return;}if(!confirm(`Simulate collection for ${selected.length} bin${selected.length===1?'':'s'}? All three compartments of each selected bin will reset to 0%.`))return;const version=sessionVersion;taskCollectPending=true;busy=true;updateTaskControls();try{await getCsrf();const result=await api('/api/bins/dashboard/collect-group',{method:'POST',body:{uuids:selected.map(b=>b.uuid)}});if(version!==sessionVersion)return;for(const c of result){const b=selected.find(b=>b.uuid===c.binUuid);if(b){taskCompleted.set(b.uuid,{name:b.name,at:c.collectedAt});taskSelected.delete(b.uuid);}}routeIds=routeIds.filter(id=>!taskCompleted.has(id));endMapSelect();await refreshData();if(version===sessionVersion)showToast(`${result.length} bins collected. All compartments reset to 0%.`);}catch(e){if(version===sessionVersion){showToast('Group collection could not be confirmed. Refresh before retrying: '+e.message);await refreshData();}}finally{taskCollectPending=false;busy=false;if(version===sessionVersion){renderTasks();refreshMapData();}}}
+
+
+// Backend notification preferences.
+(() => {
+    const originalRenderAlerts = renderAlerts;
+    const originalClearSession = clearSession;
+    let panel, emailBox, smsBox, saveButton, status;
+    let loadedKey = null;
+    let generation = 0;
+    function setDisabled(disabled) {
+        emailBox.disabled = disabled;
+        smsBox.disabled = disabled;
+        saveButton.disabled = disabled;
+    }
+    function accountKey() {
+        return currentUser && canPage('alertsPage')
+            ? sessionVersion + ':' + currentUser.email : null;
+    }
+    async function loadPreferences(key) {
+        const request = ++generation;
+        loadedKey = key;
+        emailBox.checked = smsBox.checked = false;
+        setDisabled(true);
+        status.textContent = 'Loading notification preferences...';
+        try {
+            const prefs = await api('/api/auth/notifications');
+            if (request !== generation || accountKey() !== key) return;
+            emailBox.checked = !!prefs.email;
+            smsBox.checked = !!prefs.sms;
+            status.textContent = 'Alerts are limited to your authorized bins and zones.';
+            setDisabled(false);
+        } catch (e) {
+            if (request !== generation || accountKey() !== key) return;
+            loadedKey = null;
+            status.textContent = 'Preferences unavailable: ' + e.message + '. Reopen Alerts to retry.';
+        }
+    }
+    function createPanel(target) {
+        panel = document.createElement('section');
+        panel.id = 'backendNotificationSettings';
+        panel.style.cssText = 'padding:14px 0;display:grid;gap:10px;';
+        panel.innerHTML = `
+            <h3>Notification preferences</h3>
+            <label><input type="checkbox" id="backendEmailNotifications"> Email alerts</label>
+            <label><input type="checkbox" id="backendSmsNotifications"> SMS alerts</label>
+            <div><button type="button" class="action-button" id="backendSaveNotifications">Save preferences</button></div>
+            <small class="settings-note" id="backendNotificationStatus" aria-live="polite"></small>`;
+        // Mount the controls in the existing Delivery card, not the active-alerts list.
+        const alertsPage = document.getElementById('alertsPage');
+        const oldNote = alertsPage && [...alertsPage.querySelectorAll('p, small, div')].find(el =>
+            el.children.length === 0 && el.textContent.includes('In-dashboard alerts are live') &&
+            el.textContent.includes('not connected'));
+        if (oldNote) {
+            oldNote.textContent = 'In-dashboard alerts are live. Email and SMS preferences are saved to your account. External delivery requires configured email/SMS providers; browser push is not supported.';
+            panel.querySelector('h3').remove();
+            oldNote.insertAdjacentElement('afterend', panel);
+        } else {
+            const heading = alertsPage && [...alertsPage.querySelectorAll('h1,h2,h3,h4')].find(el =>
+                el.textContent.trim().toLowerCase() === 'notification preferences');
+            if (heading) {
+                panel.querySelector('h3').remove();
+                heading.insertAdjacentElement('afterend', panel);
+            } else {
+                target.insertAdjacentElement('beforebegin', panel);
+            }
+        }
+        emailBox = panel.querySelector('#backendEmailNotifications');
+        smsBox = panel.querySelector('#backendSmsNotifications');
+        saveButton = panel.querySelector('#backendSaveNotifications');
+        status = panel.querySelector('#backendNotificationStatus');
+        setDisabled(true);
+        saveButton.addEventListener('click', async () => {
+            const key = accountKey();
+            if (!key || loadedKey !== key || saveButton.disabled) return;
+            const request = ++generation;
+            const body = {email: emailBox.checked, sms: smsBox.checked};
+            setDisabled(true);
+            try {
+                await getCsrf();
+                if (request !== generation || accountKey() !== key) return;
+                const prefs = await api('/api/auth/notifications', {method:'PUT', body});
+                if (request !== generation || accountKey() !== key) return;
+                emailBox.checked = !!prefs.email;
+                smsBox.checked = !!prefs.sms;
+                status.textContent = 'Notification preferences saved.';
+                showToast('Notification preferences saved.');
+            } catch (e) {
+                if (request !== generation || accountKey() !== key) return;
+                status.textContent = 'Could not save preferences: ' + e.message;
+            } finally {
+                if (request === generation && accountKey() === key) setDisabled(false);
+            }
+        });
+    }
+    function resetNotificationPanel() {
+        generation++;
+        loadedKey = null;
+        if (panel) {
+            panel.style.display = 'none';
+            emailBox.checked = smsBox.checked = false;
+            status.textContent = '';
+            setDisabled(true);
+        }
+    }
+    document.addEventListener('profileContactSaved', () => {
+        resetNotificationPanel();
+        if (accountKey()) renderAlerts();
+    });
+    clearSession = function (...args) {
+        resetNotificationPanel();
+        return originalClearSession.apply(this, args);
+    };
+    renderAlerts = function (...args) {
+        const result = originalRenderAlerts.apply(this, args);
+        const key = accountKey();
+        if (!key) {
+            resetNotificationPanel();
+            return result;
+        }
+        const target = document.getElementById('activeAlertsList') || document.getElementById('alertsPage');
+        if (!target) return result;
+        if (!panel || !panel.isConnected) {
+            createPanel(target);
+            loadedKey = null;
+        }
+        panel.style.display = 'grid';
+        if (loadedKey !== key) void loadPreferences(key);
+        return result;
+    };
+})();

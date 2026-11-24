@@ -1,4 +1,3 @@
-
 package com.csc131.binbackend.bins;
 
 import java.time.Instant;
@@ -9,8 +8,11 @@ public class Bin {
     // BIN IDENTIFICATION
     // =========================
 
-    private int bin;
-    private String description;
+    private String uuid;
+    private String name;
+    private String zone = "unmanaged";
+    private String sensorUuid;
+    private String description = "";
     private double lat;
     private double lon;
 
@@ -54,10 +56,11 @@ public class Bin {
     }
 
     // Constructor with identification and location
-    public Bin(int bin, String description, double lat, double lon) {
+    public Bin(String uuid, String name, String description, double lat, double lon) {
         this();
 
-        setBin(bin);
+        setUuid(uuid);
+        setName(name);
         setDescription(description);
         setLat(lat);
         setLon(lon);
@@ -88,17 +91,57 @@ public class Bin {
     // BIN GETTERS AND SETTERS
     // =========================
 
-    public int getBin() {
-        return bin;
+    public String getUuid() {
+        return uuid;
     }
 
-    public void setBin(int bin) {
-        if (bin <= 0) {
+    public void setUuid(String uuid) {
+        if (!isValidUuid(uuid)) {
             throw new IllegalArgumentException(
-                    "Bin number must be greater than 0"
-            );
+                    "Bin UUID must contain 32 lowercase hexadecimal characters");
         }
-        this.bin = bin;
+        if (this.uuid != null && !this.uuid.equals(uuid)) {
+            throw new IllegalArgumentException("Bin UUID cannot be changed");
+        }
+        this.uuid = uuid;
+    }
+
+    public static boolean isValidUuid(String uuid) {
+        return uuid != null && uuid.matches("[0-9a-f]{32}");
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        if (name == null || name.isBlank() || name.trim().length() > 64) {
+            throw new IllegalArgumentException("Bin name must contain 1 to 64 characters");
+        }
+        this.name = name.trim();
+    }
+
+    public String getZone() {
+        return zone;
+    }
+
+    public void setZone(String zone) {
+        if (zone == null || zone.isBlank() || zone.trim().length() > 64) {
+            throw new IllegalArgumentException("Zone must contain 1 to 64 characters");
+        }
+        this.zone = zone.trim();
+    }
+
+    public String getSensorUuid() {
+        return sensorUuid;
+    }
+
+    public void setSensorUuid(String sensorUuid) {
+        if (sensorUuid != null && !isValidUuid(sensorUuid)) {
+            throw new IllegalArgumentException(
+                    "Sensor UUID must contain 32 lowercase hexadecimal characters");
+        }
+        this.sensorUuid = sensorUuid;
     }
 
     public String getDescription() {
@@ -106,9 +149,9 @@ public class Bin {
     }
 
     public void setDescription(String description) {
-        if (description == null || description.isBlank()) {
+        if (description == null) {
             throw new IllegalArgumentException(
-                    "Location description is required"
+                    "Description cannot be null"
             );
         }
         this.description = description.trim();

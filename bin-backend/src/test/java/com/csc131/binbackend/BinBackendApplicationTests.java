@@ -1,28 +1,53 @@
+
 package com.csc131.binbackend;
 
 import com.csc131.binbackend.bins.Bin;
 import com.csc131.binbackend.bins.BinService;
+import com.csc131.binbackend.bins.BinRepository;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.csc131.binbackend.users.UserRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest
 class BinBackendApplicationTests {
+    @MockitoBean
+    private UserRepository userRepository;
     private BinService service;
+
+    @MockitoBean
+    private JdbcTemplate jdbcTemplate;
+
+    @MockitoBean
+    private BinRepository binRepository;
+
+    private static final String BIN_ID =
+            "00000000000000000000000000000001";
+
+    private static final String WRONG_ID =
+            "00000000000000000000000000000002";
+
+    private static final String MISSING_ID =
+            "00000000000000000000000000000099";
 
     @BeforeEach
     void setUp() {
-        service = new BinService();
+        service = new BinService(binRepository);
 
         service.addBin(
                 new Bin(
-                        1,
+                        BIN_ID,
+                        "Bin 1",
                         "Original location",
                         38.55,
                         -121.75
@@ -37,13 +62,14 @@ class BinBackendApplicationTests {
     @Test
     void updateBinUpdatesBinManagementFields() {
         Bin updated = new Bin(
-                1,
+                BIN_ID,
+                "Bin 1",
                 "Updated location",
                 38.56,
                 -121.76
         );
 
-        Bin result = service.updateBin(1, updated);
+        Bin result = service.updateBin(BIN_ID, updated);
 
         assertEquals(
                 "Updated location",
@@ -60,11 +86,12 @@ class BinBackendApplicationTests {
     void updateBinRejectsNullAndMismatchedBins() {
         assertThrows(
                 IllegalArgumentException.class,
-                () -> service.updateBin(1, null)
+                () -> service.updateBin(BIN_ID, null)
         );
 
         Bin wrongId = new Bin(
-                2,
+                WRONG_ID,
+                "Bin 2",
                 "Wrong bin",
                 38.55,
                 -121.75
@@ -72,13 +99,13 @@ class BinBackendApplicationTests {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> service.updateBin(1, wrongId)
+                () -> service.updateBin(BIN_ID, wrongId)
         );
     }
 
     @Test
     void setBinActiveChangesStateAndRecordsAction() {
-        Bin result = service.setBinActive(1, false);
+        Bin result = service.setBinActive(BIN_ID, false);
 
         assertFalse(result.isActive());
         assertEquals(
@@ -87,7 +114,7 @@ class BinBackendApplicationTests {
         );
         assertNotNull(result.getLastModifiedAt());
 
-        result = service.setBinActive(1, true);
+        result = service.setBinActive(BIN_ID, true);
 
         assertTrue(result.isActive());
         assertEquals(
@@ -99,7 +126,7 @@ class BinBackendApplicationTests {
     @Test
     void relocateBinUpdatesLocationAndRecordsAction() {
         Bin result = service.relocateBin(
-                1,
+                BIN_ID,
                 "New location",
                 39.10,
                 -120.25
@@ -121,7 +148,8 @@ class BinBackendApplicationTests {
     @Test
     void binManagementMethodsRejectMissingBins() {
         Bin update = new Bin(
-                99,
+                MISSING_ID,
+                "Bin 99",
                 "Missing",
                 38.55,
                 -121.75
@@ -129,18 +157,18 @@ class BinBackendApplicationTests {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> service.updateBin(99, update)
+                () -> service.updateBin(MISSING_ID, update)
         );
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> service.setBinActive(99, true)
+                () -> service.setBinActive(MISSING_ID, true)
         );
 
         assertThrows(
                 IllegalArgumentException.class,
                 () -> service.relocateBin(
-                        99,
+                        MISSING_ID,
                         "Missing",
                         38.55,
                         -121.75
@@ -153,8 +181,8 @@ class BinBackendApplicationTests {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> service.relocateBin(
-                        1,
-                        "",
+                        BIN_ID,
+                        null,
                         38.55,
                         -121.75
                 )
@@ -163,7 +191,7 @@ class BinBackendApplicationTests {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> service.relocateBin(
-                        1,
+                        BIN_ID,
                         "Invalid latitude",
                         91,
                         -121.75
@@ -173,11 +201,30 @@ class BinBackendApplicationTests {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> service.relocateBin(
-                        1,
+                        BIN_ID,
                         "Invalid longitude",
                         38.55,
                         181
                 )
         );
+    }
+
+    // Verify that invalid UUIDs are rejected
+    @Test
+    void rejectsInvalidUuid() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.getBinById("123")
+        );
+    }
+
+    // Verify that a bin can be retrieved using its UUID
+    @Test
+    void retrievesBinByUuid() {
+        Bin result = service.getBinById(BIN_ID)
+                .orElseThrow();
+
+        assertEquals(BIN_ID, result.getUuid());
+        assertEquals("Bin 1", result.getName());
     }
 }

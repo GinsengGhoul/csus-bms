@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CSUS Waste Operations Dashboard</title>
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.7.1/dist/maplibre-gl.css">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=20261129paths">
 </head>
 <body>
 <div id="loginScreen" class="login-screen">
@@ -20,19 +20,13 @@
             </div>
         </div>
         <label>Email
-            <input id="loginEmail" type="email" autocomplete="username" placeholder="admin@csus.edu" required>
+            <input id="loginEmail" type="email" autocomplete="username" placeholder="administrator@csus.com" required>
         </label>
         <label>Password
             <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Password" required>
         </label>
         <button class="primary-button login-button" type="submit">Sign in</button>
-        <p id="loginError" class="login-error hidden" role="alert">Invalid demo email or password.</p>
-        <div class="demo-login-note">
-            <strong>Presentation-only demo accounts</strong>
-            <span>Admin: admin@csus.edu / 123</span>
-            <span>Employee: employee1@csus.edu / 123</span>
-            <span>Permissions are simulated in this browser; not secure authentication.</span>
-        </div>
+        <p id="loginError" class="login-error hidden" role="alert">Sign-in failed.</p>
     </form>
 </div>
 
@@ -48,6 +42,7 @@
     </div>
 
     <nav class="nav-list" aria-label="Primary navigation">
+        <button class="nav-link" data-page="tasksPage" onclick="showPage('tasksPage')"><span class="nav-icon">☑</span><span>Collection Checklist</span></button>
         <button class="nav-link active" data-page="overviewPage" onclick="showPage('overviewPage')">
             <span class="nav-icon">⌂</span><span>Overview</span>
         </button>
@@ -71,9 +66,10 @@
     <div class="sidebar-footer account-footer">
         <span class="account-icon">●</span>
         <div class="sidebar-account">
+            <strong id="currentUserName" class="hidden"></strong>
             <strong id="currentUserEmail">Not signed in</strong>
-            <small id="currentUserRole">Presentation demo</small>
-            <button class="logout-button" type="button" onclick="logoutUser()">Log out</button>
+            <small id="currentUserRole">Not signed in</small>
+            <button class="logout-button" type="button" onclick="openProfileDialog()">Account settings</button><button class="logout-button" type="button" onclick="logoutUser()">Log out</button>
         </div>
     </div>
 </aside>
@@ -97,25 +93,25 @@
             <article class="status-card status-empty">
                 <div class="status-card-top"><span class="status-dot"></span><span>Empty</span></div>
                 <strong id="emptyCount" class="status-number">0</strong>
-                <small>Below 25% full</small>
+                <small>0% full</small>
                 <div id="emptyZoneBreakdown" class="zone-status-breakdown" aria-label="Zone breakdown"></div>
             </article>
             <article class="status-card status-partial">
                 <div class="status-card-top"><span class="status-dot"></span><span>Partially Full</span></div>
                 <strong id="partialCount" class="status-number">0</strong>
-                <small>25–69% full</small>
+                <small>Above 0%, below 80%</small>
                 <div id="partialZoneBreakdown" class="zone-status-breakdown" aria-label="Zone breakdown"></div>
             </article>
             <article class="status-card status-nearly">
                 <div class="status-card-top"><span class="status-dot"></span><span>Nearly Full</span></div>
                 <strong id="nearlyCount" class="status-number">0</strong>
-                <small>70–89% full</small>
+                <small>80% to below 95%</small>
                 <div id="nearlyZoneBreakdown" class="zone-status-breakdown" aria-label="Zone breakdown"></div>
             </article>
             <article class="status-card status-overflow">
-                <div class="status-card-top"><span class="status-dot"></span><span>Overflowing</span></div>
+                <div class="status-card-top"><span class="status-dot"></span><span>Full / urgent</span></div>
                 <strong id="overflowCount" class="status-number">0</strong>
-                <small>90%+ full</small>
+                <small>95% or higher</small>
                 <div id="overflowZoneBreakdown" class="zone-status-breakdown" aria-label="Zone breakdown"></div>
             </article>
         </div>
@@ -139,7 +135,7 @@
             <article class="panel">
                 <div class="panel-heading">
                     <div><p class="eyebrow">Forecast</p><h2>Predicted Full Soon</h2></div>
-                    <span class="tag">Demo forecast</span>
+                    <span class="tag">Sensor-based forecast</span>
                 </div>
                 <div id="predictionList" class="compact-list"></div>
             </article>
@@ -181,17 +177,30 @@
 
         <div class="map-shell">
             <div id="map"></div>
+            <div class="field-map-tools" id="fieldMapTools">
+                <button type="button" class="secondary-button" onclick="centerOnMe()">◎ My location</button>
+                <button type="button" class="secondary-button" id="gpsToggle" onclick="toggleGPS()">Use live GPS</button>
+                <span id="mapLocationStatus" class="field-location-status">Demo · Modoc Hall</span>
+                <button type="button" class="primary-button" id="mapChecklistButton" onclick="showPage('tasksPage')">Checklist</button>
+                <button type="button" class="secondary-button" id="mapSelectButton" onclick="toggleMapSelect()">Select bins on map</button>
+                <button type="button" class="secondary-button" id="mapPlanRoute" onclick="planTaskRoute()">Plan stops</button>
+                <button type="button" class="secondary-button hidden" id="mapPathToggle" onclick="toggleRoutePaths()" aria-pressed="false">Show walking paths</button>
+                <button type="button" class="secondary-button hidden" id="mapClearRoute" onclick="clearTaskRoute()">Clear route</button>
+                <button type="button" class="secondary-button hidden" id="mapClearSelection" onclick="clearTaskSelection()">Deselect all</button>
+                <button type="button" class="primary-button hidden" id="mapGroupButton" onclick="collectSelected()">Group collect</button>
+                <span id="mapRouteStatus" class="field-route-status hidden" role="status"></span>
+            </div>
             <!-- Admin zone tools: selection mode is separate from normal map navigation. -->
             <div id="zoneAdminCard" class="zone-admin-card">
                 <button id="zoneAdminToggle" class="filter-toggle" type="button" onclick="toggleZoneAdminMenu()" aria-expanded="false">Manage Zones <span>⌄</span></button>
                 <div id="zoneAdminMenu" class="zone-admin-menu hidden">
-                    <button class="primary-button full-button" type="button" onclick="startCreateZone()">+ Create Zone</button>
+                    
                     <div id="zoneAdminList" class="zone-admin-list"></div>
-                    <small class="zone-help">Demo administrator · Saved in this browser only</small>
+                    <small class="zone-help">Fixed zones · Assignments saved in PostgreSQL</small>
                 </div>
             </div>
             <div id="zoneEditor" class="zone-editor hidden" aria-live="polite">
-                <strong id="zoneEditorTitle">Create Zone</strong>
+                <strong id="zoneEditorTitle">Edit zone membership</strong>
                 <small>Click individual bin markers, or drag a rectangle over several bins. Click a selected bin to remove it.</small>
                 <span id="zoneSelectedCount" class="zone-selection-count">0 bins selected</span>
                 <div class="zone-editor-actions">
@@ -203,11 +212,11 @@
             <div class="map-filter-card">
                 <button class="filter-toggle" onclick="toggleFilterMenu()">Filters <span>⌄</span></button>
                 <div id="filterMenu" class="map-filter-menu">
-                    <label class="fullness-filter"><input id="filterOverflow" type="checkbox" checked onchange="updateStatusFilter('overflow', this.checked)"><i class="legend-dot overflow"></i>Overflowing</label>
+                    <label class="fullness-filter"><input id="filterOverflow" type="checkbox" checked onchange="updateStatusFilter('overflow', this.checked)"><i class="legend-dot overflow"></i>Full / urgent</label>
                     <label class="fullness-filter"><input id="filterNearly" type="checkbox" checked onchange="updateStatusFilter('nearly', this.checked)"><i class="legend-dot nearly"></i>Nearly full</label>
                     <label class="fullness-filter"><input id="filterPartial" type="checkbox" checked onchange="updateStatusFilter('partial', this.checked)"><i class="legend-dot partial"></i>Partially full</label>
                     <label class="fullness-filter"><input id="filterEmpty" type="checkbox" checked onchange="updateStatusFilter('empty', this.checked)"><i class="legend-dot empty"></i>Empty</label>
-                    <div class="filter-divider"></div>
+                    <label class="fullness-filter"><input type="checkbox" checked onchange="updateStatusFilter('unknown',this.checked)"><i class="legend-dot" style="background:#94a3b8"></i>No reading</label><div class="filter-divider"></div>
                     <label class="battery-filter"><input id="lowBatteryOnly" type="checkbox" onchange="toggleLowBatteryOnly()">Low battery only</label>
                     <small class="filter-note">Shows every low-battery sensor regardless of fullness filters.</small>
                     <section id="mapZoneFilterSection" class="map-zone-filters hidden" aria-label="Zone filters">
@@ -222,6 +231,18 @@
         </div>
     </section>
 
+    <section id="tasksPage" class="page hidden">
+        <header class="page-header"><div><p class="eyebrow">Field collection</p><h1>Collection Checklist</h1><p class="page-subtitle">Check bins you have serviced, then record them together.</p></div><span id="taskProgress" class="tag">0 collected this session</span></header>
+        <article class="panel task-panel">
+            <div class="task-toolbar"><div class="task-location"><strong id="taskLocationStatus">Demo · Modoc Hall</strong><small>Starting point for suggested stop order</small></div><button class="secondary-button" onclick="toggleGPS()" id="taskGpsToggle">Use live GPS</button><button class="secondary-button" id="taskMapButton" onclick="showPage('mapPage')">Open map</button></div>
+            <div class="task-toolbar"><label class="task-control">Show<select id="taskFilter" class="select-input" onchange="renderTasks()"><option value="all">All active bins</option><option value="attention">Needs collection (80%+)</option><option value="urgent">Full / urgent (95%+)</option><option value="selected">Selected bins</option></select></label><label class="task-control">Order<select id="taskSort" class="select-input" onchange="renderTasks()"><option value="priority">Priority, then nearest</option><option value="nearest">Nearest first</option><option value="name">Bin number</option></select></label><label class="task-control">Search<input id="taskSearch" placeholder="Bin name or location" oninput="renderTasks()"></label></div>
+            <div class="task-toolbar"><button type="button" class="secondary-button" id="taskSelectAll" onclick="selectAllTasks()">Select all shown</button><button type="button" class="secondary-button" onclick="clearTaskSelection()">Clear selection</button><button type="button" class="secondary-button" id="taskRouteButton" onclick="planTaskRoute()">Show suggested stops</button></div>
+            <p id="taskRouteStatus" class="settings-note hidden" role="status"></p><p class="settings-note">Numbered stops are suggested in collection order. Optional walking paths are estimates, not vehicle navigation. Follow campus-approved driving routes. Location stays in this browser.</p>
+            <div id="taskList" class="task-list"></div>
+            <div class="task-sticky"><strong id="taskSelectedCount">0 selected</strong><button type="button" id="taskCollectButton" class="primary-button" onclick="collectSelected()" disabled>Group collect</button></div>
+            <details id="taskCompletedSection" class="task-completed"><summary>Completed this session <span id="taskCompletedCount">0</span></summary><div id="taskCompletedList"></div></details>
+        </article>
+    </section>
     <section id="binsPage" class="page hidden">
         <header class="page-header">
             <div><p class="eyebrow">Authorized users</p><h1>Bin Management</h1><p class="page-subtitle">Search, add, edit, deactivate, or relocate campus tri-bins.</p></div>
@@ -230,18 +251,18 @@
 
         <article class="panel">
             <div class="toolbar">
-                <input id="binSearch" class="search-input" type="search" placeholder="Search bin number or location..." oninput="renderBinsPage()">
+                <input id="binSearch" class="search-input" type="search" placeholder="Search bin name or location..." oninput="renderBinsPage()">
                 <select id="binZoneFilter" class="select-input hidden" onchange="renderBinsPage()" aria-label="Filter bins by zone">
                     <option value="all">All bins</option>
                 </select>
                 <select id="binStatusFilter" class="select-input" onchange="renderBinsPage()">
                     <option value="all">All statuses</option>
                     <option value="service">Needs collection</option>
-                    <option value="overflow">Overflowing</option>
+                    <option value="overflow">Full / urgent</option>
                     <option value="nearly">Nearly full</option>
                     <option value="partial">Partially full</option>
                     <option value="empty">Empty</option>
-                    <option value="inactive">Inactive</option>
+                    <option value="inactive">Inactive</option><option value="unknown">No reading</option>
                 </select>
                 <span id="binResultsCount" class="muted-text">0 bins</span>
             </div>
@@ -256,30 +277,27 @@
 
     <section id="analyticsPage" class="page hidden">
         <header class="page-header">
-            <div><p class="eyebrow">Operations analysis</p><h1>Analytics</h1><p class="page-subtitle">Historical fill trends and current fullness distribution. Demo readings cover September and October 2026.</p></div>
-            <button class="secondary-button" onclick="exportData()">⇩ Export CSV</button>
+            <div><p class="eyebrow">Operations analysis</p><h1>Analytics</h1><p class="page-subtitle">Stored sensor history, collection totals and current fullness distribution.</p></div>
+            <div class="live-actions"><button class="secondary-button" onclick="exportData('bins')">Export bins</button><button class="secondary-button" onclick="exportData('collections')">Export collections</button><button class="secondary-button" onclick="exportData('priority')">Export priority</button></div>
         </header>
 
         <div class="analytics-summary-grid">
-            <article class="metric-card"><small>Collection frequency</small><strong id="collectionFrequency">0</strong><span>avg / bin / week</span></article>
-            <article class="metric-card"><small>History available</small><strong>61 days</strong><span>Sep 1–Oct 31, 2026 simulated readings</span></article>
+            <article class="metric-card"><small>Collections</small><strong id="collectionFrequency">—</strong><span>last 30 days · current zone scope</span></article>
+            <article class="metric-card"><small>Sensor history</small><strong id="historyDaysCount">—</strong><span>days with readings for selected bin</span></article>
         </div>
 
         <article class="panel history-panel">
             <div class="panel-heading history-heading">
                 <div>
                     <p class="eyebrow">Fill history</p>
-                    <h2>Average Fill Over Time</h2>
-                    <p class="chart-note">Simulated landfill, recycling, and compost averages. Employees see demo trends based only on their assigned bins.</p>
+                    <h2>Average Fill Over Time · Selected Bin</h2>
+                    <p class="chart-note">Daily averages from stored readings. Select a bin and date range.</p>
                 </div>
                 <div class="history-controls">
-                    <select id="historyMonthSelect" class="select-input history-month-select" aria-label="Choose history month" onchange="setAnalyticsMonth(this.value)">
-                        <option value="2026-09">September 2026</option>
-                        <option value="2026-10" selected>October 2026</option>
-                    </select>
+                    <select id="historyMonthSelect" class="select-input history-month-select" aria-label="Choose bin" onchange="loadHistory()"></select><button class="secondary-button" onclick="exportData('readings')">Export readings</button>
                     <div class="range-toggle" aria-label="Chart time range">
-                        <button id="monthRangeButton" class="range-button active" onclick="setAnalyticsRange('month')">Month</button>
-                        <button id="yearRangeButton" class="range-button" onclick="setAnalyticsRange('year')">Year</button>
+                        <button id="monthRangeButton" class="range-button active" onclick="setAnalyticsRange('month')">30 days</button>
+                        <button id="yearRangeButton" class="range-button" onclick="setAnalyticsRange('year')">365 days</button>
                     </div>
                 </div>
             </div>
@@ -288,13 +306,15 @@
                 <span><i class="series-dot landfill"></i>Landfill</span>
                 <span><i class="series-dot recycling"></i>Recycling</span>
                 <span><i class="series-dot compost"></i>Compost</span>
-                <span class="history-range-label" id="historyRangeLabel">October 2026</span>
+                <span class="history-range-label" id="historyRangeLabel">Last 30 days</span>
             </div>
 
             <div id="fillHistoryChart" class="fill-history-chart" role="img" aria-label="Average landfill, recycling, and compost fullness over time"></div>
-            <div id="historyAvailabilityNote" class="history-availability-note">Simulated daily readings are available for September and October 2026.</div>
+            <div id="historyAvailabilityNote" class="history-availability-note">Select a bin to load stored history.</div>
         </article>
 
+        <article class="panel"><div class="panel-heading"><div><p class="eyebrow">Collection records</p><h2>Daily Collections · Last 30 Days (Pacific Time)</h2></div></div><div id="collectionDaily" class="compact-list"></div></article>
+        <article class="panel"><div class="panel-heading"><div><p class="eyebrow">Suggested route</p><h2>Collection Stops</h2><p class="chart-note">Mapped walking-path estimate, not vehicle navigation. Uses your current location or the Modoc Hall demo location.</p></div><button class="secondary-button" onclick="loadRoute()">Generate route</button></div><div id="routeList" class="compact-list"></div></article>
         <article class="panel">
             <div class="panel-heading"><div><p class="eyebrow">Current distribution</p><h2>Bin Fullness</h2></div><span class="tag">Current readings</span></div>
             <div id="distributionBars" class="distribution-bars"></div>
@@ -317,52 +337,44 @@
                 <div class="panel-heading"><div><p class="eyebrow">Needs action</p><h2>Active Alerts</h2></div></div>
                 <div id="activeAlertsList" class="alert-list"></div>
             </article>
-            <article class="panel settings-panel">
-                <div class="panel-heading"><div><p class="eyebrow">Authorized users</p><h2>Notification Preferences</h2></div></div>
-                <label class="setting-row"><span><strong>Email notifications</strong><small>Overflow, low battery, and missed-reading alerts</small></span><input id="emailNotifications" type="checkbox" checked></label>
-                <label class="setting-row"><span><strong>Text notifications</strong><small>High-priority collection and maintenance alerts</small></span><input id="textNotifications" type="checkbox"></label>
-                <label class="setting-row"><span><strong>Prediction alerts</strong><small>Notify when a bin is predicted to become full soon</small></span><input id="predictionNotifications" type="checkbox" checked></label>
-                <button class="primary-button full-button" onclick="enableBrowserNotifications()">Enable Browser Notifications</button>
-                <button class="primary-button full-button" onclick="saveNotificationSettings()">Save Preferences</button>
-                <p id="pushStatus" class="settings-note">Browser notifications are disabled until you enable them.</p>
-            </article>
+            <article class="panel settings-panel"><div class="panel-heading"><div><p class="eyebrow">Delivery</p><h2>Notification Preferences</h2></div></div><p class="settings-note">In-dashboard alerts are live. Email, SMS and browser push delivery are not connected in this backend yet.</p></article>
         </div>
     </section>
 
     <section id="permissionsPage" class="page hidden">
         <header class="page-header">
             <div><p class="eyebrow">Administrator controls</p><h1>Employee Permissions</h1>
-                <p class="page-subtitle">Choose which pages and actions employees can use, and assign their campus zones.</p></div>
-            <span class="tag">Browser-only demo</span>
+                <p class="page-subtitle">Manage accounts, action permissions and campus zone assignments.</p></div>
+            <span class="tag">Server-enforced access</span>
         </header>
-        <div class="permissions-layout">
+        <article class="panel"><div class="panel-heading"><div><p class="eyebrow">Account management</p><h2>Users</h2></div><button class="primary-button" onclick="openUserDialog()">+ Add user</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Mobile phone</th><th>Secondary phone</th><th>Action</th></tr></thead><tbody id="usersTable"></tbody></table></div></article><div class="permissions-layout">
             <article class="panel">
-                <div class="panel-heading"><div><p class="eyebrow">Employee account</p><h2>employee1@csus.edu</h2></div></div>
-                <p class="permissions-help">Check a page to let the employee open it. Hover or focus on Map or Bins to see additional permissions. Changes save automatically in this browser.</p>
-                <div id="permissionsList" class="permission-list"></div>
+                <div class="panel-heading"><div><p class="eyebrow">Employee account</p><h2>Employee access</h2></div></div>
+                <p class="permissions-help">Select an employee and change the allowed actions. Choose which dashboard tabs the employee can open, and which actions they can perform.</p>
+                <select id="employeePicker" class="select-input" onchange="loadSelectedAccess()"></select><h3 class="field-permission-heading">Dashboard tabs</h3><div id="pagePermissionsList" class="permission-list"></div><h3 class="field-permission-heading">Bin actions</h3><div id="permissionsList" class="permission-list"></div>
             </article>
             <article class="panel">
                 <div class="panel-heading"><div><p class="eyebrow">Zone visibility</p><h2>Assigned Zones</h2></div></div>
                 <p class="permissions-help">Employees only see bins, maps, totals, analytics, and alerts for their assigned zones. Unassigned bins remain admin-only.</p>
-                <div id="employeeZonePermissions" class="permission-zones"></div>
-                <p class="permissions-help">Create zones under Map → Manage Zones before assigning them here.</p>
+                <div id="employeeZonePermissions" class="permission-zones"></div><button id="saveAccessButton" class="primary-button" onclick="saveAccess()" disabled>Save access</button>
+                <p class="permissions-help">Zone 1 and Zone 2 are fixed. Assign bins under Map → Manage Zones.</p>
             </article>
         </div>
     </section>
     <section id="noAccessPage" class="page hidden">
         <header class="page-header"><div><p class="eyebrow">Access restricted</p><h1>No dashboard pages enabled</h1>
-            <p class="page-subtitle">Ask the demo administrator to enable at least one page in Permissions.</p></div></header>
+            <p class="page-subtitle">Contact your administrator.</p></div></header>
     </section>
 </main>
 
-<div id="zoneNameModal" class="modal-backdrop hidden" onclick="closeZoneNameModalFromBackdrop(event)">
+<div id="userModal" class="modal-backdrop hidden"><div class="modal" role="dialog" aria-modal="true"><div class="modal-header"><h2>Create account</h2><button class="icon-button" onclick="hideModal('userModal')">×</button></div><form id="userForm" onsubmit="createUser(event)"><label>Email<input name="email" type="email" required maxlength="254"></label><label>Role<select name="userType"><option value="employee">Employee</option><option value="administrator">Administrator</option></select></label><div class="form-grid"><label>First name<input name="firstName" required maxlength="64"></label><label>Last name<input name="lastName" required maxlength="64"></label></div><label>Nickname<input name="nickname" maxlength="64"></label><label>Phone<input name="phone" type="tel" maxlength="15" required></label><label>Initial password<input name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label><p class="settings-note">At least 12 characters. Share the initial password securely.</p><button class="primary-button" type="submit">Create account</button></form></div></div><div id="profileModal" class="modal-backdrop hidden"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="profileTitle"><div class="modal-header"><h2 id="profileTitle">Account settings</h2><button type="button" class="icon-button" aria-label="Close" onclick="hideModal('profileModal')">×</button></div><form id="profileForm" onsubmit="saveProfile(event)"><label>Login email<input id="profileEmail" type="email" readonly></label><div class="form-grid"><label>First name<input name="firstName" autocomplete="given-name" maxlength="64" required></label><label>Last name<input name="lastName" autocomplete="family-name" maxlength="64" required></label></div><label>Nickname (optional)<input name="nickname" autocomplete="nickname" maxlength="64"></label><label>Mobile phone<input name="phone" type="tel" autocomplete="tel" maxlength="32" placeholder="(916) 555-0100"></label><p class="settings-note">Used for SMS alerts. Changing this number turns off SMS alerts until you opt in again on the Alerts page.</p><label>Secondary phone (optional)<input name="phone2" type="tel" maxlength="26" placeholder="Alternate contact or extension"></label><p class="settings-note">At least one contact number is required. Only the mobile number receives SMS alerts.</p><div class="modal-actions"><button type="button" class="secondary-button" onclick="hideModal('profileModal')">Cancel</button><button type="submit" class="primary-button">Save profile</button></div></form><hr class="profile-divider"><button class="secondary-button" type="button" onclick="hideModal('profileModal');openPasswordDialog()">Change password</button><hr class="profile-divider"><form id="emailForm" onsubmit="changeEmail(event)"><strong>Change login email</strong><label>New email<input name="newEmail" type="email" maxlength="254" autocomplete="email" required></label><label>Current password<input name="currentPassword" type="password" maxlength="72" autocomplete="current-password" required></label><p class="settings-note">Changing your login email signs you out. Your permissions and collection history stay with your account.</p><button type="submit" class="primary-button">Change email</button></form></div></div><div id="passwordModal" class="modal-backdrop hidden"><div class="modal" role="dialog" aria-modal="true"><div class="modal-header"><h2>Change password</h2><button class="icon-button" onclick="hideModal('passwordModal')">×</button></div><form id="passwordForm" onsubmit="changePassword(event)"><label>Current password<input name="currentPassword" type="password" autocomplete="current-password" required></label><label>New password<input name="newPassword" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label><label>Confirm new password<input name="confirmPassword" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label><p class="settings-note">At least 12 characters. Changing your password signs you out.</p><button class="primary-button" type="submit">Change password</button></form></div></div><div id="zoneNameModal" class="modal-backdrop hidden" onclick="closeZoneNameModalFromBackdrop(event)">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="zoneNameTitle">
-        <div class="modal-header"><h2 id="zoneNameTitle">Name Zone</h2><button type="button" class="icon-button" onclick="closeZoneNameModal()" aria-label="Close">×</button></div>
+        <div class="modal-header"><h2 id="zoneNameTitle">Confirm zone assignments</h2><button type="button" class="icon-button" onclick="closeZoneNameModal()" aria-label="Close">×</button></div>
         <form id="zoneNameForm" onsubmit="saveZone(event)">
-            <label>Zone name<input id="zoneNameInput" type="text" maxlength="60" placeholder="e.g. North Campus" required></label>
+            <label>Zone name<input id="zoneNameInput" type="text" readonly required></label>
             <p id="zoneMoveWarning" class="zone-move-warning hidden"></p>
             <p class="zone-help">A bin can belong to only one zone. Saving assignments here will move selected bins out of any previous zone.</p>
-            <div class="modal-actions"><button type="button" class="secondary-button" onclick="closeZoneNameModal()">Back to Selection</button><button type="submit" class="primary-button">Save Zone</button></div>
+            <div class="modal-actions"><button type="button" class="secondary-button" onclick="closeZoneNameModal()">Back to Selection</button><button type="submit" class="primary-button">Save assignments</button></div>
         </form>
     </div>
 </div>
@@ -372,8 +384,8 @@
         <div class="modal-header"><h2 id="binModalTitle">Add Bin</h2><button class="icon-button" onclick="closeBinModal()">×</button></div>
         <form id="binForm" onsubmit="saveBinForm(event)">
             <input id="editingBinOriginal" type="hidden">
-            <label>Bin number<input id="binNumberInput" type="number" min="1" required></label>
-            <label>Location description<input id="binLocationInput" type="text" required></label>
+            <label>Bin name<input id="binNumberInput" type="text" maxlength="64" required></label><label id="sensorIdField">Sensor UUID (optional)<input id="binSensorInput" type="text" pattern="[0-9a-f]{32}" maxlength="32" placeholder="32 lowercase hexadecimal characters"></label>
+            <label>Location description<input id="binLocationInput" type="text"></label>
             <label id="binZoneField">Zone<select id="binAssignZone" class="select-input"></select></label>
             <div class="form-grid"><label>Latitude<input id="binLatInput" type="number" step="0.000001" required></label><label>Longitude<input id="binLonInput" type="number" step="0.000001" required></label></div>
             <div id="binAuditMeta" class="bin-audit-meta hidden"></div>
@@ -387,10 +399,7 @@
                     <div><small>Battery</small><strong id="editBatteryLevel">--</strong></div>
                     <div><small>Last reading</small><strong id="editLastReading">--</strong></div>
                 </div>
-                <div class="sensor-maintenance-actions">
-                    <button type="button" class="secondary-button" onclick="replaceEditingBinBattery()">Replace Battery</button>
-                    <button type="button" class="primary-button" onclick="testEditingBinSensor()">Test Sensor</button>
-                </div>
+                <button type="button" class="secondary-button" onclick="replaceEditingBinBattery()">Replace Battery / Reset to 100%</button>
                 <div id="sensorTestResult" class="sensor-test-result hidden" aria-live="polite"></div>
             </section>
 
@@ -402,6 +411,7 @@
 <div id="toast" class="toast hidden"></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.7.1/dist/maplibre-gl.js"></script>
-<script src="script.js"></script>
+<script src="campus-routing.js?v=20261129paths"></script>
+<script src="script.js?v=20261130phone"></script>
 </body>
 </html>
